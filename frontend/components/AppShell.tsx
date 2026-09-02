@@ -1,0 +1,202 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth";
+import { api } from "@/lib/api";
+import ProtectedRoute from "@/components/ProtectedRoute";
+
+const NAV = [
+  { href: "/dashboard", label: "Dashboard", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
+  {
+    href: "/receipts/new",
+    label: "Pheri Parvana",
+    roles: ["SuperAdmin", "Admin", "Employee", "Market Officer"],
+    children: [
+      { href: "/receipts/new", label: "Receipt Creation" },
+      { href: "/receipts", label: "Receipt History" }
+    ]
+  },
+  { href: "/receipts", label: "Receipts", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
+  { href: "/audit-logs", label: "Audit Logs", roles: ["SuperAdmin", "Admin", "Market Officer"] },
+  { href: "/customers", label: "Customers", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
+  { href: "/reports", label: "Reports", roles: ["SuperAdmin", "Admin", "Market Officer", "Auditor"] },
+  { href: "/reports/employee-collection", label: "Employee Collection", roles: ["SuperAdmin", "Admin", "Auditor"] },
+  { href: "/reports/market-collection", label: "Market Collection", roles: ["SuperAdmin", "Admin", "Auditor"] },
+  {
+    href: "/masters/admin-management",
+    label: "Master Management",
+    roles: ["SuperAdmin", "Admin"],
+    children: [
+      { href: "/masters/employees", label: "Employees", section: "employees" },
+      { href: "/masters/markets", label: "Markets", section: "markets" },
+      { href: "/masters/receipt-types", label: "Receipt Types", section: "receiptTypes" },
+      { href: "/masters/ota", label: "OTA", section: "ota" },
+      { href: "/masters/gale", label: "Gale", section: "gale" },
+      { href: "/masters/admin-management?section=marketOfficers", label: "Market Officers", section: "marketOfficers" },
+      { href: "/masters/admin-management?section=pheriParvana", label: "Pheri Parvana", section: "pheriParvana" }
+    ]
+  },
+  { href: "/masters/gst-configuration", label: "GST Configuration", roles: ["SuperAdmin"] }
+];
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [masterOpen, setMasterOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const [assignedMarkets, setAssignedMarkets] = useState<{ marketId: number; marketName: string }[]>([]);
+  const isPublicReceiptView = pathname?.startsWith("/receipts/") && pathname !== "/receipts" && pathname !== "/receipts/new";
+
+  useEffect(() => {
+    if (!user || user.role !== "Market Officer") {
+      setAssignedMarkets([]);
+      return;
+    }
+    api.get<{ marketId: number; marketName: string }[]>("/masters/markets?includeInactive=false")
+      .then(setAssignedMarkets)
+      .catch(() => setAssignedMarkets([]));
+  }, [user?.userId, user?.role]);
+
+  useEffect(() => {
+    setMasterOpen(pathname?.startsWith("/masters") ?? false);
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    document.body.style.overflow = mobileMenuOpen ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [mobileMenuOpen]);
+
+  const shell = (
+    <div className="min-h-screen bg-civic-mist text-ink">
+      <div className="flex min-h-screen flex-col md:flex-row">
+        <button
+          type="button"
+          aria-label="Open navigation"
+          className="fixed left-3 top-3 z-50 inline-flex h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white shadow-sm text-xl text-civic-navy md:hidden"
+          onClick={() => setMobileMenuOpen(true)}
+        >
+          ☰
+        </button>
+
+        {mobileMenuOpen && (
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="fixed inset-0 z-40 bg-slate-950/40 md:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+
+        <aside className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-civic-navy text-white transition-transform duration-200 md:static md:w-60 md:translate-x-0 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
+          <div className="border-b border-white/10 px-5 py-5">
+            <p className="font-display text-sm font-semibold tracking-wide">MANDAI SYSTEM</p>
+            <p className="mt-0.5 text-[11px] text-white/60">Receipt &amp; Audit Management</p>
+          </div>
+          <nav className="flex-1 overflow-y-auto py-3">
+            {NAV.filter((item) => !user || item.roles.includes(user.role)).map((item) => {
+              if (!item.children) {
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`block border-l-2 px-5 py-2.5 text-sm transition-colors ${
+                      active
+                        ? "border-civic-teal bg-white/5 text-white"
+                        : "border-transparent text-white/70 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              }
+
+              const isMasterSection = pathname?.startsWith("/masters/") && pathname !== "/masters/gst-configuration";
+              const isReceiptSection = item.href === "/receipts/new" && (pathname === "/receipts/new" || pathname === "/receipts");
+              const parentActive = pathname === item.href || isMasterSection || isReceiptSection;
+              return (
+                <div key={item.href} className="space-y-1">
+                  <div className="flex items-center justify-between border-l-2 px-5 py-2.5 transition-colors">
+                    <Link
+                      href={item.href}
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setMasterOpen(true);
+                      }}
+                      className={`text-sm transition-colors ${
+                        parentActive
+                          ? "border-civic-teal bg-white/5 text-white"
+                          : "text-white/70 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                    <button
+                      type="button"
+                      className="text-white/70 hover:text-white"
+                      onClick={() => setMasterOpen((open) => !open)}
+                    >
+                      {masterOpen ? "▾" : "▸"}
+                    </button>
+                  </div>
+                  {(masterOpen || isMasterSection) && (
+                    <div className="space-y-1">
+                      {item.children.map((child) => {
+                        const activeChild = pathname === child.href;
+                        return (
+                          <Link
+                            key={child.href}
+                            href={child.href}
+                            onClick={() => setMobileMenuOpen(false)}
+                            className={`block border-l-2 px-8 py-2 text-sm transition-colors ${
+                              activeChild
+                                ? "border-civic-teal bg-white/5 text-white"
+                                : "border-transparent text-white/60 hover:bg-white/5 hover:text-white"
+                            }`}
+                          >
+                            {child.label}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="border-t border-white/10 px-5 py-4 text-xs text-white/60">
+            {user && (
+              <>
+                <p className="font-medium text-white">{user.fullName || user.mobileNumber}</p>
+                <p>{user.role}</p>
+                {user.role === "Market Officer" && (
+                  <div className="mt-2 border-t border-white/10 pt-2">
+                    <p className="text-[10px] uppercase tracking-wide text-white/40">Assigned markets</p>
+                    <p className="mt-0.5 leading-5 text-white/80">
+                      {assignedMarkets.length > 0 ? assignedMarkets.map((market) => market.marketName).join(", ") : "Loading markets..."}
+                    </p>
+                  </div>
+                )}
+                <button onClick={logout} className="mt-2 text-civic-teal hover:underline">
+                  Log out
+                </button>
+              </>
+            )}
+          </div>
+        </aside>
+
+        <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 pt-16 sm:p-5 md:p-6 md:pt-8">
+          <div className="mx-auto w-full max-w-[1600px]">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+
+  return isPublicReceiptView ? shell : <ProtectedRoute>{shell}</ProtectedRoute>;
+}
