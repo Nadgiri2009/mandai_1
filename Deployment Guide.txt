@@ -61,8 +61,8 @@ A single domain is also possible by routing /api/* to the backend and everything
 SMS Gateway:
 "Provider": "acl",
       "Acl": {
-        "AppId": "MahaITsomc",
-        "UserId": "MahaITsomc",
-        "Password": "mitsomc_10",
+        "AppId": "REPLACE_WITH_ACL_APP_ID",
+        "UserId": "REPLACE_WITH_ACL_USER_ID",
+        "Password": "REPLACE_WITH_ACL_PASSWORD",
         "Sender": "MAHGOV",
-        "DltTemplateId": "107162038357069431"
+        "DltTemplateId": "REPLACE_WITH_DLT_TEMPLATE_ID"
