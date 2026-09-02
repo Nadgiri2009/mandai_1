@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # .NET / ASP.NET Core
 [Bb]in/
 [Oo]bj/
@@ -16,10 +17,26 @@ appsettings.json
 publish/
 
 # Node / Next.js
+=======
+bin/
+obj/
+appsettings.json
+appsettings.Development.json
+appsettings.Local.json
+.env
+.env.*
+*.pem
+*.user
+.vs/
+publish/
+
+
+>>>>>>> 67db7022926aa8192e3dcc929e1a7953b792cb57
 node_modules/
 .next/
 out/
 dist/
+<<<<<<< HEAD
 coverage/
 *.tsbuildinfo
 npm-debug.log*
@@ -52,3 +69,28 @@ __pycache__/
 *.py[cod]
 venv/
 .venv/
+=======
+build/
+
+.env
+.env.local
+.env.development
+.env.production
+
+bin/
+obj/
+
+.vscode/
+.idea/
+
+*.log
+
+*.bak
+*.mdf
+*.ldf
+
+coverage/
+
+.DS_Store
+Thumbs.db
+>>>>>>> 67db7022926aa8192e3dcc929e1a7953b792cb57
