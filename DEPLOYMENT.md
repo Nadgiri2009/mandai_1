@@ -275,7 +275,7 @@ Run these checks after every production deployment:
 
 ```powershell
 Invoke-WebRequest https://api-mandai.example.gov.in/health
-Invoke-WebRequest https://mandai.example.gov.in/login
+Invoke-WebRequest https://mandai.example.gov.in/dashboard
 ```
 
 Expected results: API `200`, frontend `200`, valid TLS certificate, and no mixed-content browser errors.

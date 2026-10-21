@@ -25,60 +25,9 @@ function getAccessToken(): string | null {
   return window.localStorage.getItem("accessToken");
 }
 
-function getRefreshToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem("refreshToken");
-}
-
-function setTokens(accessToken: string, refreshToken: string) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem("accessToken", accessToken);
-  window.localStorage.setItem("refreshToken", refreshToken);
-}
-
-function clearAuth() {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem("accessToken");
-  window.localStorage.removeItem("refreshToken");
-}
-
-function redirectToLogin() {
-  if (typeof window === "undefined") return;
-  window.location.href = "/login";
-}
-
-async function refreshTokens(): Promise<boolean> {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken || !API_URL) return false;
-
-  try {
-    const res = await fetch(`${API_URL}/auth/refresh`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ refreshToken })
-    });
-
-    if (!res.ok) return false;
-
-    const body = await res.json();
-    if (!body?.accessToken || !body?.refreshToken) return false;
-
-    setTokens(body.accessToken, body.refreshToken);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("authTokensUpdated"));
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {},
-  isRetry = false
+  options: RequestInit = {}
 ): Promise<T> {
   if (!API_URL) {
     throw new ApiError(
@@ -96,16 +45,6 @@ export async function apiFetch<T>(
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
-
-  if (res.status === 401 && !isRetry) {
-    const refreshed = await refreshTokens();
-    if (refreshed) {
-      return apiFetch<T>(path, options, true);
-    }
-
-    clearAuth();
-    redirectToLogin();
-  }
 
   if (!res.ok) {
     let message = `Request failed with status ${res.status}`;

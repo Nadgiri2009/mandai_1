@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
-import ProtectedRoute from "@/components/ProtectedRoute";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
@@ -45,9 +44,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [masterOpen, setMasterOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [assignedMarkets, setAssignedMarkets] = useState<{ marketId: number; marketName: string }[]>([]);
-  const isPublicReceiptView = pathname?.startsWith("/receipts/") && pathname !== "/receipts" && pathname !== "/receipts/new";
 
   useEffect(() => {
     if (!user || user.role !== "Market Officer") {
@@ -183,9 +181,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                 )}
-                <button onClick={logout} className="mt-2 text-civic-teal hover:underline">
-                  Log out
-                </button>
               </>
             )}
           </div>
@@ -198,5 +193,5 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
-  return isPublicReceiptView ? shell : <ProtectedRoute>{shell}</ProtectedRoute>;
+  return shell;
 }

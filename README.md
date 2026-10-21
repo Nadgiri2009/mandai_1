@@ -37,19 +37,17 @@ backend/                  .NET 8 Web API (Clean-ish layering)
   src/MandaiSystem.Infrastructure/  EF Core DbContext, services (Auth, Receipt, Dashboard, Report), stub integrations
   src/MandaiSystem.Api/             controllers, DTOs, Program.cs, appsettings.json
 frontend/                 Next.js 14 (App Router), TypeScript, Tailwind
-  app/                     login, dashboard, receipts (new/list), customers, reports, masters/*
-  lib/                     api.ts (fetch wrapper), auth.tsx (JWT context)
-  components/              AppShell.tsx (role-gated nav)
+  app/                     dashboard entry, receipts (new/list), customers, reports, masters/*
+  lib/                     api.ts (bearer-token fetch wrapper), auth.tsx (host-token display context)
+  components/              AppShell.tsx (role-aware nav)
 database/
   schema.sql                       complete DDL, RBAC, SuperAdmin, and officer setup
 ```
 
 ## Getting it running
 
-**This sandbox has no NuGet/npm registry access, so nothing here has been
-compiled or built** — it's written to compile cleanly against .NET 8 and
-Next.js 14, but run the builds yourself before trusting it in front of
-anyone. If either fails, that's real signal — fix it before layering more on top.
+Build and validate the backend and frontend with the commands below before
+deployment. The frontend build also runs its lint and TypeScript checks.
 
 ### 1. Database
 ```bash
@@ -91,8 +89,19 @@ cp .env.example .env.local   # set NEXT_PUBLIC_API_URL to your backend URL
 npm run dev
 ```
 
+The frontend intentionally has no login page, session guard, or local logout
+flow. The main Department Panel must authenticate users and enforce access to
+this module. Before rendering it, the host must make the current API access
+token available as `localStorage.accessToken`; after changing that value in
+the same tab, dispatch an `authTokensUpdated` event so the role-aware
+navigation and receipt employee-name prefill stay current. This module sends
+that token as a bearer credential and surfaces API errors, including `401`,
+without redirecting or changing the host session. Backend JWT validation,
+authorization policies, and market-scope checks remain enabled.
+
 ### 4. First-run sequence (order matters)
-1. Log in with the SuperAdmin account you bootstrapped.
+1. Sign in to the main Department Panel with the bootstrapped SuperAdmin
+   account and verify that its API access token is available to this module.
 2. Add at least one Market (`/masters/markets`).
 3. Add a GST Configuration for it (`/masters/gst-configuration`) — **confirm
    the rate with your finance/GST officer first**, per SRS §1/§17. Receipts

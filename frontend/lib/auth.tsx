@@ -1,8 +1,6 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { api } from "./api";
 
 // JWT payload shape is decoded client-side purely for UI role-gating.
 // The server independently re-validates the token and role on every
@@ -18,10 +16,6 @@ interface DecodedUser {
 
 interface AuthContextValue {
   user: DecodedUser | null;
-  loading: boolean;
-  requestOtp: (mobileNumber: string) => Promise<void>;
-  verifyOtp: (mobileNumber: string, otp: string) => Promise<void>;
-  logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -58,57 +52,20 @@ function decodeToken(token: string): DecodedUser | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<DecodedUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const router = useRouter();
 
   useEffect(() => {
-    const token = window.localStorage.getItem("accessToken");
-    if (token) setUser(decodeToken(token));
-
     const handleTokenUpdate = () => {
       const updatedToken = window.localStorage.getItem("accessToken");
       setUser(updatedToken ? decodeToken(updatedToken) : null);
     };
 
+    handleTokenUpdate();
     window.addEventListener("authTokensUpdated", handleTokenUpdate);
     return () => window.removeEventListener("authTokensUpdated", handleTokenUpdate);
   }, []);
 
-  useEffect(() => {
-    setLoading(false);
-  }, []);
-
-  function persist(accessToken: string, refreshToken: string) {
-    window.localStorage.setItem("accessToken", accessToken);
-    window.localStorage.setItem("refreshToken", refreshToken);
-    setUser(decodeToken(accessToken));
-  }
-
-  async function requestOtp(mobileNumber: string) {
-    await api.post("/auth/otp/request", { mobileNumber });
-  }
-
-  async function verifyOtp(mobileNumber: string, otp: string) {
-    const res = await api.post<{ accessToken: string; refreshToken: string }>(
-      "/auth/otp/verify",
-      { mobileNumber, otp }
-    );
-    persist(res.accessToken, res.refreshToken);
-  }
-
-  function logout() {
-    window.localStorage.removeItem("accessToken");
-    window.localStorage.removeItem("refreshToken");
-    setUser(null);
-    router.push("/login");
-  }
-
   return (
-    <AuthContext.Provider
-      value={{ user, loading, requestOtp, verifyOtp, logout }}
-    >
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={{ user }}>{children}</AuthContext.Provider>
   );
 }
 
