@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface Market {
   marketId: number;
@@ -42,6 +43,9 @@ interface ReceiptType {
   receiptTypeId: number;
   typeName: string;
   isActive: boolean;
+  fixedBaseAmount?: number | null;
+  fixedSGSTAmount?: number | null;
+  fixedCGSTAmount?: number | null;
 }
 
 interface PropertyRow {
@@ -57,13 +61,22 @@ interface PropertyRow {
   closedAt?: string;
 }
 
-type ManagementSection = "employees" | "markets" | "receiptTypes" | "ota" | "gale" | "marketOfficers" | "pheriParvana";
+type ManagementSection = "employees" | "markets" | "receiptTypes" | "pheriParvanaAmount" | "ota" | "gale" | "marketOfficers" | "pheriParvana";
+
+function isPheriReceiptType(typeName: string) {
+  return ["receipt", "pheri parvana", "feri parvana"].includes(typeName.trim().toLowerCase());
+}
+
+function formatRupees(amount: number) {
+  return `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
 
 function isManagementSection(value: string | null): value is ManagementSection {
   return value !== null && [
     "employees",
     "markets",
     "receiptTypes",
+    "pheriParvanaAmount",
     "ota",
     "gale",
     "marketOfficers",
@@ -90,6 +103,8 @@ function isLeapYear(year: number) {
 
 export default function AdminManagementPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canDelete = user?.role === "SuperAdmin";
   const [markets, setMarkets] = useState<Market[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -106,6 +121,9 @@ export default function AdminManagementPage() {
   const [marketForm, setMarketForm] = useState({ marketCode: "", marketName: "", marketNameMr: "", address: "", ward: "", isActive: true });
   const [employeeForm, setEmployeeForm] = useState({ fullName: "", mobileNumber: "", email: "", roleId: "", isActive: true });
   const [receiptTypeForm, setReceiptTypeForm] = useState({ typeName: "", isActive: true });
+  const [fixedAmountReceiptTypeId, setFixedAmountReceiptTypeId] = useState("");
+  const [fixedAmountForm, setFixedAmountForm] = useState({ baseAmount: "4100", sgstAmount: "450", cgstAmount: "450" });
+  const [fixedAmountSaved, setFixedAmountSaved] = useState(false);
   const [propertyForm, setPropertyForm] = useState({ customerFullName: "", customerMobileNumber: "", customerEmail: "", marketId: "", otaGaleNo: "", unitSevakar: "", closedAt: "" });
   const [permitForm, setPermitForm] = useState({ applicantFullName: "", applicantMobileNumber: "", applicantAddress: "", marketId: "", businessType: "", dateFrom: "" });
 
@@ -118,6 +136,9 @@ export default function AdminManagementPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [section, setSection] = useState<ManagementSection>("employees");
+  const pheriReceiptTypes = receiptTypes.filter((receiptType) => isPheriReceiptType(receiptType.typeName));
+  const selectedPheriReceiptType = pheriReceiptTypes.find((receiptType) => String(receiptType.receiptTypeId) === fixedAmountReceiptTypeId);
+  const fixedAmountTotal = Number(fixedAmountForm.baseAmount || 0) + Number(fixedAmountForm.sgstAmount || 0) + Number(fixedAmountForm.cgstAmount || 0);
 
   useEffect(() => {
     function syncSectionFromLocation() {
@@ -147,6 +168,25 @@ export default function AdminManagementPage() {
   }, []);
 
   useEffect(() => {
+    if (!pheriReceiptTypes.length) {
+      setFixedAmountReceiptTypeId("");
+      return;
+    }
+    if (!pheriReceiptTypes.some((receiptType) => String(receiptType.receiptTypeId) === fixedAmountReceiptTypeId)) {
+      setFixedAmountReceiptTypeId(String(pheriReceiptTypes[0].receiptTypeId));
+    }
+  }, [receiptTypes, fixedAmountReceiptTypeId]);
+
+  useEffect(() => {
+    if (!selectedPheriReceiptType) return;
+    setFixedAmountForm({
+      baseAmount: String(selectedPheriReceiptType.fixedBaseAmount ?? 4100),
+      sgstAmount: String(selectedPheriReceiptType.fixedSGSTAmount ?? 450),
+      cgstAmount: String(selectedPheriReceiptType.fixedCGSTAmount ?? 450)
+    });
+  }, [selectedPheriReceiptType?.receiptTypeId, selectedPheriReceiptType?.fixedBaseAmount, selectedPheriReceiptType?.fixedSGSTAmount, selectedPheriReceiptType?.fixedCGSTAmount]);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     params.set("section", section);
@@ -166,7 +206,8 @@ export default function AdminManagementPage() {
 
   function loadReceiptTypes(search = receiptTypeSearch) {
     const qs = new URLSearchParams({ includeInactive: "true", ...(search ? { search } : {}) });
-    api.get<ReceiptType[]>(`/masters/receipt-types?${qs.toString()}`).then(setReceiptTypes).catch(() => {});
+    api.get<ReceiptType[]>(`/masters/receipt-types?${qs.toString()}`).then(setReceiptTypes)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load receipt types."));
   }
 
   function loadProperties(search = propertySearch) {
@@ -254,6 +295,30 @@ export default function AdminManagementPage() {
     }
   }
 
+  async function handleFixedAmountSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPheriReceiptType) {
+      setError("Select a Pheri Parvana receipt type.");
+      return;
+    }
+    setError(null);
+    setFixedAmountSaved(false);
+    setBusy("fixedAmounts");
+    try {
+      await api.put(`/masters/receipt-types/${selectedPheriReceiptType.receiptTypeId}/fixed-amounts`, {
+        fixedBaseAmount: Number(fixedAmountForm.baseAmount),
+        fixedSGSTAmount: Number(fixedAmountForm.sgstAmount),
+        fixedCGSTAmount: Number(fixedAmountForm.cgstAmount)
+      });
+      setFixedAmountSaved(true);
+      loadReceiptTypes();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save Pheri Parvana amounts.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function handlePropertySubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -289,7 +354,7 @@ export default function AdminManagementPage() {
       if (editingPermitId) await api.put(`/masters/feri-parvana/records/${editingPermitId}`, payload);
       else await api.post("/masters/feri-parvana/records", payload);
       resetPermitForm(); loadPermits();
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not save Pheri Parvana record."); }
+    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not save Receipt record."); }
     finally { setBusy(null); }
   }
 
@@ -320,14 +385,19 @@ export default function AdminManagementPage() {
         </div>
         <div className="w-full md:w-80">
           <label className="label-field">Select section</label>
-          <select className="input-field w-full" value={section} onChange={(e) => setSection(e.target.value as "employees" | "markets" | "receiptTypes" | "ota" | "gale")}>
+          <select className="input-field w-full" value={section} onChange={(e) => {
+            const nextSection = e.target.value as ManagementSection;
+            setSection(nextSection);
+            window.dispatchEvent(new CustomEvent("mandai:master-section-change", { detail: nextSection }));
+          }}>
             <option value="employees">Employees</option>
             <option value="markets">Markets</option>
             <option value="receiptTypes">Receipt Types</option>
+            <option value="pheriParvanaAmount">Pheri Parvana Amount</option>
             <option value="ota">Ota</option>
             <option value="gale">Gale</option>
             <option value="marketOfficers">Market Officers</option>
-            <option value="pheriParvana">Pheri Parvana</option>
+            <option value="pheriParvana">Receipt</option>
           </select>
         </div>
       </section>
@@ -347,7 +417,7 @@ export default function AdminManagementPage() {
           <div className="md:col-span-4 flex gap-3"><button className="btn-primary" disabled={busy === "employee"}>{busy === "employee" ? "Saving..." : editingEmployeeId ? "Update Officer" : "Add Officer"}</button>{editingEmployeeId && <button type="button" className="btn-secondary" onClick={resetEmployeeForm}>Cancel</button>}</div>
         </form>
         <div className="responsive-table"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-500 border-b"><th className="py-2 pr-4">S.No.</th><th className="py-2 pr-4">Market</th><th className="py-2 pr-4">Name</th><th className="py-2 pr-4">Mobile</th><th className="py-2 pr-4">Email</th><th className="py-2 pr-4">Status</th><th className="py-2">Actions</th></tr></thead><tbody>
-          {employees.filter((e) => e.roleName === "Market Officer").map((employee, index) => <tr key={employee.userId} className="border-b last:border-0"><td className="py-2 pr-4">{index + 1}</td><td className="py-2 pr-4">{employee.marketIds?.map((id) => markets.find((market) => market.marketId === id)?.marketName).filter(Boolean).join(", ") || "Not assigned"}</td><td className="py-2 pr-4">{employee.fullName}</td><td className="py-2 pr-4 font-mono text-xs">{employee.mobileNumber}</td><td className="py-2 pr-4">{employee.email || "-"}</td><td className="py-2 pr-4">{employee.isActive ? "Active" : "Inactive"}</td><td className="py-2"><div className="flex items-center gap-1"><ActionIconButton icon="edit" label={`Edit ${employee.fullName}`} onClick={() => { setEditingEmployeeId(employee.userId); setEmployeeForm({ fullName: employee.fullName, mobileNumber: employee.mobileNumber, email: employee.email ?? "", roleId: String(employee.roleId), isActive: employee.isActive }); }} /><ActionIconButton icon="delete" label={`Delete ${employee.fullName}`} onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this officer?")} /></div></td></tr>)}
+          {employees.filter((e) => e.roleName === "Market Officer").map((employee, index) => <tr key={employee.userId} className="border-b last:border-0"><td className="py-2 pr-4">{index + 1}</td><td className="py-2 pr-4">{employee.marketIds?.map((id) => markets.find((market) => market.marketId === id)?.marketName).filter(Boolean).join(", ") || "Not assigned"}</td><td className="py-2 pr-4">{employee.fullName}</td><td className="py-2 pr-4 font-mono text-xs">{employee.mobileNumber}</td><td className="py-2 pr-4">{employee.email || "-"}</td><td className="py-2 pr-4">{employee.isActive ? "Active" : "Inactive"}</td><td className="py-2"><div className="flex items-center gap-1"><ActionIconButton icon="edit" label={`Edit ${employee.fullName}`} onClick={() => { setEditingEmployeeId(employee.userId); setEmployeeForm({ fullName: employee.fullName, mobileNumber: employee.mobileNumber, email: employee.email ?? "", roleId: String(employee.roleId), isActive: employee.isActive }); }} />{canDelete && <ActionIconButton icon="delete" label={`Delete ${employee.fullName}`} onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this officer?")} />}</div></td></tr>)}
           {employees.filter((e) => e.roleName === "Market Officer").length === 0 && <tr><td colSpan={7} className="py-6 text-center text-xs text-slate-400">No market officers found.</td></tr>}
         </tbody></table></div>
       </section>
@@ -355,9 +425,9 @@ export default function AdminManagementPage() {
 
       {section === "pheriParvana" && (
       <section className="card p-5 mb-6">
-        <div className="mobile-toolbar mb-4 sm:items-center sm:justify-between"><div><h2 className="text-lg font-display font-semibold">Pheri Parvana</h2><p className="text-xs text-slate-500">Manage applicant details used for Pheri Parvana receipts.</p></div><div className="flex items-center gap-2"><input className="input-field sm:w-56" placeholder="Search applicant, mobile, business" value={permitSearch} onChange={(e) => setPermitSearch(e.target.value)} /><ActionIconButton icon="search" label="Search Pheri Parvana records" onClick={() => loadPermits()} /></div></div>
+        <div className="mobile-toolbar mb-4 sm:items-center sm:justify-between"><div><h2 className="text-lg font-display font-semibold">Receipt</h2><p className="text-xs text-slate-500">Manage applicant details used for Receipt receipts.</p></div><div className="flex items-center gap-2"><input className="input-field sm:w-56" placeholder="Search applicant, mobile, business" value={permitSearch} onChange={(e) => setPermitSearch(e.target.value)} /><ActionIconButton icon="search" label="Search Receipt records" onClick={() => loadPermits()} /></div></div>
         <form onSubmit={handlePermitSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end mb-5">
-          <div><label className="label-field">Applicant Name</label><input className="input-field" value={permitForm.applicantFullName} onChange={(e) => setPermitForm({ ...permitForm, applicantFullName: e.target.value })} required /></div>
+          <div><label className="label-field">Customer Name</label><input className="input-field" value={permitForm.applicantFullName} onChange={(e) => setPermitForm({ ...permitForm, applicantFullName: e.target.value })} required /></div>
           <div><label className="label-field">Applicant Mobile</label><input className="input-field" maxLength={10} value={permitForm.applicantMobileNumber} onChange={(e) => setPermitForm({ ...permitForm, applicantMobileNumber: e.target.value.replace(/\D/g, "") })} required /></div>
           <div><label className="label-field">Applicant Address</label><input className="input-field" value={permitForm.applicantAddress} onChange={(e) => setPermitForm({ ...permitForm, applicantAddress: e.target.value })} maxLength={500} required /></div>
           <div><label className="label-field">Market</label><select className="input-field" value={permitForm.marketId} onChange={(e) => setPermitForm({ ...permitForm, marketId: e.target.value })} required><option value="">Select market...</option>{markets.filter((m) => m.isActive).map((m) => <option key={m.marketId} value={m.marketId}>{m.marketName}</option>)}</select></div>
@@ -367,8 +437,8 @@ export default function AdminManagementPage() {
           <div className="md:col-span-4 flex gap-3"><button className="btn-primary" disabled={busy === "permit"}>{busy === "permit" ? "Saving..." : editingPermitId ? "Update Permit" : "Add Permit"}</button>{editingPermitId && <button type="button" className="btn-secondary" onClick={resetPermitForm}>Cancel</button>}</div>
         </form>
         <div className="responsive-table"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-500 border-b"><th className="py-2 pr-4">S.No.</th><th className="py-2 pr-4">Receipt No.</th><th className="py-2 pr-4">Applicant</th><th className="py-2 pr-4">Market</th><th className="py-2 pr-4">Business Type</th><th className="py-2 pr-4">Validity</th><th className="py-2">Actions</th></tr></thead><tbody>
-          {permits.map((permit, index) => <tr key={permit.permitId} className="border-b last:border-0"><td className="py-2 pr-4">{index + 1}</td><td className="py-2 pr-4 font-mono text-xs">{permit.receiptNumber ?? "Not issued"}</td><td className="py-2 pr-4">{permit.customer.fullName}<br /><span className="text-xs text-slate-500">{permit.customer.mobileNumber}</span></td><td className="py-2 pr-4">{permit.market.marketName}</td><td className="py-2 pr-4">{permit.businessType}</td><td className="py-2 pr-4 text-xs">{new Date(permit.dateFrom).toLocaleDateString("en-IN")} - {new Date(permit.dateTo).toLocaleDateString("en-IN")}</td><td className="py-2"><div className="flex items-center gap-1"><ActionIconButton icon="edit" label={`Edit ${permit.customer.fullName}`} onClick={() => { setEditingPermitId(permit.permitId); setPermitForm({ applicantFullName: permit.customer.fullName, applicantMobileNumber: permit.customer.mobileNumber, applicantAddress: "", marketId: String(permit.marketId), businessType: permit.businessType, dateFrom: permit.dateFrom.slice(0, 10) }); }} /><ActionIconButton icon="delete" label={`Delete ${permit.customer.fullName}`} onClick={() => handleDelete(`/masters/feri-parvana/records/${permit.permitId}`, () => loadPermits(), "Delete this record?")} /></div></td></tr>)}
-          {permits.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-xs text-slate-400">No Pheri Parvana records found.</td></tr>}
+          {permits.map((permit, index) => <tr key={permit.permitId} className="border-b last:border-0"><td className="py-2 pr-4">{index + 1}</td><td className="py-2 pr-4 font-mono text-xs">{permit.receiptNumber ?? "Not issued"}</td><td className="py-2 pr-4">{permit.customer.fullName}<br /><span className="text-xs text-slate-500">{permit.customer.mobileNumber}</span></td><td className="py-2 pr-4">{permit.market.marketName}</td><td className="py-2 pr-4">{permit.businessType}</td><td className="py-2 pr-4 text-xs">{new Date(permit.dateFrom).toLocaleDateString("en-IN")} - {new Date(permit.dateTo).toLocaleDateString("en-IN")}</td><td className="py-2"><div className="flex items-center gap-1"><ActionIconButton icon="edit" label={`Edit ${permit.customer.fullName}`} onClick={() => { setEditingPermitId(permit.permitId); setPermitForm({ applicantFullName: permit.customer.fullName, applicantMobileNumber: permit.customer.mobileNumber, applicantAddress: "", marketId: String(permit.marketId), businessType: permit.businessType, dateFrom: permit.dateFrom.slice(0, 10) }); }} />{canDelete && <ActionIconButton icon="delete" label={`Delete ${permit.customer.fullName}`} onClick={() => handleDelete(`/masters/feri-parvana/records/${permit.permitId}`, () => loadPermits(), "Delete this record?")} />}</div></td></tr>)}
+          {permits.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-xs text-slate-400">No Receipt records found.</td></tr>}
         </tbody></table></div>
       </section>
       )}
@@ -439,7 +509,7 @@ export default function AdminManagementPage() {
                         setEditingEmployeeId(employee.userId);
                         setEmployeeForm({ fullName: employee.fullName, mobileNumber: employee.mobileNumber, email: employee.email ?? "", roleId: String(employee.roleId), isActive: employee.isActive });
                       }} />
-                      <ActionIconButton icon="delete" label={`Delete ${employee.fullName}`} onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this user?")} />
+                      {canDelete && <ActionIconButton icon="delete" label={`Delete ${employee.fullName}`} onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this user?")} />}
                     </div>
                   )}
                 </td>
@@ -519,7 +589,7 @@ export default function AdminManagementPage() {
                     setEditingMarketId(market.marketId);
                     setMarketForm({ marketCode: market.marketCode, marketName: market.marketName, marketNameMr: market.marketNameMr ?? "", address: market.address ?? "", ward: market.ward ?? "", isActive: market.isActive });
                   }} />
-                  <ActionIconButton icon="delete" label={`Delete ${market.marketName}`} onClick={() => handleDelete(`/masters/markets/${market.marketId}`, () => loadMarkets(), "Delete this market?")} />
+                  {canDelete && <ActionIconButton icon="delete" label={`Delete ${market.marketName}`} onClick={() => handleDelete(`/masters/markets/${market.marketId}`, () => loadMarkets(), "Delete this market?")} />}
                   </div>
                 </td>
               </tr>
@@ -578,7 +648,7 @@ export default function AdminManagementPage() {
                     setEditingReceiptTypeId(receiptType.receiptTypeId);
                     setReceiptTypeForm({ typeName: receiptType.typeName, isActive: receiptType.isActive });
                   }} />
-                  <ActionIconButton icon="delete" label={`Delete ${receiptType.typeName}`} onClick={() => handleDelete(`/masters/receipt-types/${receiptType.receiptTypeId}`, () => loadReceiptTypes(), "Delete this receipt type?")} />
+                  {canDelete && <ActionIconButton icon="delete" label={`Delete ${receiptType.typeName}`} onClick={() => handleDelete(`/masters/receipt-types/${receiptType.receiptTypeId}`, () => loadReceiptTypes(), "Delete this receipt type?")} />}
                   </div>
                 </td>
               </tr>
@@ -587,6 +657,57 @@ export default function AdminManagementPage() {
         </table>
         </div>
       </section>
+      )}
+
+      {section === "pheriParvanaAmount" && (
+        <section className="card mb-6 p-5">
+          <div className="mb-5">
+            <h2 className="text-lg font-display font-semibold">Pheri Parvana Amount</h2>
+            <p className="text-xs text-slate-500">Configure the fixed base amount and GST values used when generating Pheri Parvana receipts.</p>
+          </div>
+          {pheriReceiptTypes.length === 0 ? (
+            <p className="rounded-md bg-amber-50 p-4 text-sm text-amber-800">Add a receipt type named Receipt, Pheri Parvana, or Feri Parvana before configuring its amount.</p>
+          ) : (
+            <>
+              <form onSubmit={handleFixedAmountSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div>
+                  <label className="label-field">Receipt Type</label>
+                  <select
+                    className="input-field w-full"
+                    value={fixedAmountReceiptTypeId}
+                    onChange={(e) => { setFixedAmountReceiptTypeId(e.target.value); setFixedAmountSaved(false); }}
+                    required
+                  >
+                    {pheriReceiptTypes.map((receiptType) => (
+                      <option key={receiptType.receiptTypeId} value={receiptType.receiptTypeId}>{receiptType.typeName}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="label-field">Base Amount (₹)</label>
+                  <input className="input-field w-full" type="number" min="0.01" step="0.01" value={fixedAmountForm.baseAmount} onChange={(e) => { setFixedAmountForm({ ...fixedAmountForm, baseAmount: e.target.value }); setFixedAmountSaved(false); }} required />
+                </div>
+                <div>
+                  <label className="label-field">SGST (₹)</label>
+                  <input className="input-field w-full" type="number" min="0" step="0.01" value={fixedAmountForm.sgstAmount} onChange={(e) => { setFixedAmountForm({ ...fixedAmountForm, sgstAmount: e.target.value }); setFixedAmountSaved(false); }} required />
+                </div>
+                <div>
+                  <label className="label-field">CGST (₹)</label>
+                  <input className="input-field w-full" type="number" min="0" step="0.01" value={fixedAmountForm.cgstAmount} onChange={(e) => { setFixedAmountForm({ ...fixedAmountForm, cgstAmount: e.target.value }); setFixedAmountSaved(false); }} required />
+                </div>
+                <div className="flex items-end">
+                  <button className="btn-primary w-full" disabled={busy === "fixedAmounts"}>
+                    {busy === "fixedAmounts" ? "Saving…" : "Save Amount"}
+                  </button>
+                </div>
+              </form>
+              <p role="status" className="mt-4 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
+                {formatRupees(Number(fixedAmountForm.baseAmount) || 0)} + {formatRupees(Number(fixedAmountForm.sgstAmount) || 0)} SGST + {formatRupees(Number(fixedAmountForm.cgstAmount) || 0)} CGST = {formatRupees(fixedAmountTotal)}
+              </p>
+              {fixedAmountSaved && <p className="mt-3 text-sm text-emerald-700">Pheri Parvana amount saved successfully.</p>}
+            </>
+          )}
+        </section>
       )}
 
       {(section === "ota" || section === "gale") && (
@@ -678,7 +799,7 @@ export default function AdminManagementPage() {
                       closedAt: property.closedAt ? property.closedAt.slice(0, 10) : ""
                     });
                   }} />
-                  <ActionIconButton icon="delete" label={`Delete ${property.otaGaleNo}`} onClick={() => handleDelete(`/masters/properties/${property.propertyId}`, () => loadProperties(), "Delete this OTA/Gale record?")} />
+                  {canDelete && <ActionIconButton icon="delete" label={`Delete ${property.otaGaleNo}`} onClick={() => handleDelete(`/masters/properties/${property.propertyId}`, () => loadProperties(), "Delete this OTA/Gale record?")} />}
                   </div>
                 </td>
               </tr>

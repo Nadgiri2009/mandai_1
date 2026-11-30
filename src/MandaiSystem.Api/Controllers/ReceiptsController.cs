@@ -34,10 +34,17 @@ namespace MandaiSystem.Api.Controllers
         }
 
         [HttpPost]
-        [Authorize(Roles = "Employee,Market Officer,Admin,SuperAdmin")]
+        [Authorize(Roles = "Employee,Market Officer,Admin,SuperAdmin,Auditor")]
         public async Task<IActionResult> Create(CreateReceiptRequest req, CancellationToken ct)
         {
-            if (!User.HasMarketAccess(req.MarketId))
+            var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { req.ReceiptTypeId }, ct);
+            if (receiptType == null || !receiptType.IsActive)
+                return BadRequest(new { error = new { code = "INVALID_RECEIPT_TYPE", message = "Receipt type is not active." } });
+            var isFeriReceipt = new[] { "Receipt", "Pheri Parvana", "Feri Parvana" }
+                .Contains(receiptType.TypeName.Trim(), StringComparer.OrdinalIgnoreCase);
+            if (!isFeriReceipt && User.IsInRole("Auditor"))
+                return Forbid();
+            if (!isFeriReceipt && !User.HasMarketAccess(req.MarketId))
                 return Forbid();
 
             if (!await _db.Markets.AnyAsync(m => m.MarketId == req.MarketId && m.IsActive, ct))
@@ -55,8 +62,6 @@ namespace MandaiSystem.Api.Controllers
                 await _db.SaveChangesAsync(ct);
             }
 
-            var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { req.ReceiptTypeId }, ct);
-            var isFeriReceipt = string.Equals(receiptType?.TypeName, "Pheri Parvana", StringComparison.OrdinalIgnoreCase);
             var propertyNumber = req.Property.OtaGaleNo?.Trim();
             var property = !string.IsNullOrWhiteSpace(propertyNumber)
                 ? await _db.PropertyDetails.FirstOrDefaultAsync(p => p.MarketId == req.MarketId && p.OtaGaleNo == propertyNumber, ct)
@@ -95,17 +100,19 @@ namespace MandaiSystem.Api.Controllers
                     DateTo = dateFrom.AddYears(1)
                 };
                 _db.FeriParvanaPermits.Add(permit);
-                var accountHead = receiptType?.FixedAccountHeadId is int fixedAccountHeadId
+                var accountHead = receiptType.FixedAccountHeadId is int fixedAccountHeadId
                     ? await _db.AccountHeads.FirstOrDefaultAsync(a => a.AccountHeadId == fixedAccountHeadId && a.IsActive, ct)
                     : null;
+                accountHead ??= await _db.AccountHeads.FirstOrDefaultAsync(a => a.AccountHeadName == "फेरी परवाना शुल्क" && a.IsActive, ct);
                 if (accountHead == null)
-                    return BadRequest(new { error = new { code = "INVALID_ACCOUNT_HEAD", message = "The fixed Feri Parvana account head is not configured." } });
+                    return BadRequest(new { error = new { code = "INVALID_ACCOUNT_HEAD", message = "The Pheri Parvana account head is missing. Ask an administrator to apply the database migration and verify the account-head configuration." } });
                 feriAccountHeadId = accountHead.AccountHeadId;
-                var fixedBaseAmount = receiptType?.FixedBaseAmount;
-                if (fixedBaseAmount == null || receiptType.FixedCGSTAmount == null || receiptType.FixedSGSTAmount == null)
+                var fixedBaseAmount = receiptType.FixedBaseAmount
+                    ?? await _receipts.SuggestBaseAmountAsync(req.MarketId, req.ReceiptTypeId, null, DateTime.UtcNow, ct);
+                if (fixedBaseAmount == null)
                     return BadRequest(new { error = new { code = "INVALID_FERI_CONFIGURATION", message = "The fixed Feri Parvana amount configuration is not complete." } });
                 if (req.BaseAmount != fixedBaseAmount)
-                    return BadRequest(new { error = new { code = "INVALID_BASE_AMOUNT", message = $"Base amount for Pheri Parvana must be {fixedBaseAmount:0.00}." } });
+                    return BadRequest(new { error = new { code = "INVALID_BASE_AMOUNT", message = $"Base amount for Receipt must be {fixedBaseAmount:0.00}." } });
                 if (req.FeriParvana.Details.Any(d => d.Amount <= 0 || string.IsNullOrWhiteSpace(d.Particulars))
                     || req.FeriParvana.Details.Sum(d => d.Amount) != fixedBaseAmount)
                     return BadRequest(new { error = new { code = "INVALID_RECEIPT_DETAILS", message = "Receipt details must total the base amount." } });
@@ -134,15 +141,31 @@ namespace MandaiSystem.Api.Controllers
 
                 if (receipt.Status != ReceiptStatus.Pending)
                 {
-                    _db.AuditLogs.Add(new AuditLog
+                    var receiptSnapshot = new
                     {
-                        UserId = CurrentUserId,
-                        Action = "Create",
-                        EntityType = "Receipt",
-                        EntityId = receipt.ReceiptId.ToString(),
-                        AfterJson = System.Text.Json.JsonSerializer.Serialize(new { receipt.ReceiptNumber, receipt.MarketId, receipt.ReceiptTypeId, receipt.TotalAmount, receipt.PaymentMode, receipt.Status }),
-                        IPAddress = HttpContext.Connection.RemoteIpAddress?.ToString()
-                    });
+                        receipt.ReceiptId,
+                        receipt.ReceiptNumber,
+                        receipt.MarketId,
+                        receipt.ReceiptTypeId,
+                        receipt.CustomerId,
+                        receipt.EmployeeUserId,
+                        receipt.IssueDate,
+                        receipt.BaseAmount,
+                        receipt.CGSTAmount,
+                        receipt.SGSTAmount,
+                        receipt.ParvanaFeeAmount,
+                        receipt.TotalAmount,
+                        receipt.PaymentMode,
+                        receipt.Status,
+                        receipt.ApplicantAddress,
+                        FeriParvana = req.FeriParvana == null ? null : new
+                        {
+                            req.FeriParvana.BusinessType,
+                            req.FeriParvana.DateFrom,
+                            Details = req.FeriParvana.Details.Select(d => new { d.Particulars, d.Amount })
+                        }
+                    };
+                    _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Create", "Receipt", receipt.ReceiptId.ToString(), null, receiptSnapshot));
                     await _db.SaveChangesAsync(ct);
                 }
 
@@ -169,17 +192,40 @@ namespace MandaiSystem.Api.Controllers
         [HttpGet("suggest-base-amount")]
         public async Task<IActionResult> SuggestBaseAmount(int marketId, int receiptTypeId, decimal? unitSevakar, CancellationToken ct)
         {
-            if (!User.HasMarketAccess(marketId))
+            var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { receiptTypeId }, ct);
+            var isFeriReceipt = receiptType != null && new[] { "Receipt", "Pheri Parvana", "Feri Parvana" }
+                .Contains(receiptType.TypeName.Trim(), StringComparer.OrdinalIgnoreCase);
+            if (!isFeriReceipt && !User.HasMarketAccess(marketId))
                 return Forbid();
 
             var suggestion = await _receipts.SuggestBaseAmountAsync(marketId, receiptTypeId, unitSevakar, DateTime.UtcNow, ct);
-            var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { receiptTypeId }, ct);
+            ReceiptCalculation? amountBreakdown = null;
+            if (suggestion.HasValue)
+            {
+                try
+                {
+                    amountBreakdown = await _receipts.CalculateAsync(marketId, receiptTypeId, suggestion.Value, DateTime.UtcNow, ct);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return BadRequest(new { error = new { code = "AMOUNT_CONFIGURATION_MISSING", message = ex.Message } });
+                }
+            }
             return Ok(new
             {
                 suggestedBaseAmount = suggestion,
+                fixedBaseAmount = receiptType?.FixedBaseAmount,
                 fixedCgstAmount = receiptType?.FixedCGSTAmount,
                 fixedSgstAmount = receiptType?.FixedSGSTAmount,
-                fixedTotalAmount = receiptType?.FixedBaseAmount + receiptType?.FixedCGSTAmount + receiptType?.FixedSGSTAmount
+                fixedTotalAmount = receiptType?.FixedBaseAmount + receiptType?.FixedCGSTAmount + receiptType?.FixedSGSTAmount,
+                amountBreakdown = amountBreakdown == null ? null : new
+                {
+                    baseAmount = amountBreakdown.BaseAmount,
+                    cgstAmount = amountBreakdown.CGSTAmount,
+                    sgstAmount = amountBreakdown.SGSTAmount,
+                    parvanaFeeAmount = amountBreakdown.ParvanaFeeAmount,
+                    totalAmount = amountBreakdown.TotalAmount
+                }
             });
         }
 
@@ -263,6 +309,9 @@ namespace MandaiSystem.Api.Controllers
                 q = q.Where(r => allowedMarkets.Contains(r.MarketId));
             }
 
+            if (!User.IsMarketAdmin())
+                q = q.Where(r => r.EmployeeUserId == CurrentUserId);
+
             if (employeeId.HasValue) q = q.Where(r => r.EmployeeUserId == employeeId);
             if (from.HasValue) q = q.Where(r => r.IssueDate >= from);
             if (to.HasValue) q = q.Where(r => r.IssueDate <= to);
@@ -271,7 +320,7 @@ namespace MandaiSystem.Api.Controllers
 
             var total = await q.CountAsync(ct);
             var items = await q.OrderByDescending(r => r.IssueDate).Skip((page - 1) * pageSize).Take(pageSize)
-                .Select(r => new { r.ReceiptNumber, r.IssueDate, CustomerName = r.Customer.FullName, MarketName = r.Market.MarketName, EmployeeName = r.Employee.FullName, r.TotalAmount, PaymentMode = r.PaymentMode.ToString(), Status = r.Status.ToString() })
+                .Select(r => new { r.ReceiptId, r.ReceiptNumber, r.IssueDate, CustomerName = r.Customer.FullName, MarketName = r.Market.MarketName, EmployeeName = r.Employee.FullName, r.TotalAmount, PaymentMode = r.PaymentMode.ToString(), Status = r.Status.ToString() })
                 .ToListAsync(ct);
 
             return Ok(new { total, page, pageSize, items });
@@ -281,15 +330,78 @@ namespace MandaiSystem.Api.Controllers
         [Authorize(Roles = "Admin,SuperAdmin")]
         public async Task<IActionResult> Void(long id, VoidReceiptRequest req, CancellationToken ct)
         {
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
             try
             {
+                var before = await _db.Receipts.AsNoTracking()
+                    .Where(r => r.ReceiptId == id)
+                    .Select(r => new { r.ReceiptId, r.ReceiptNumber, r.MarketId, r.ReceiptTypeId, r.TotalAmount, r.Status, r.VoidReason, r.CreditNoteRefId })
+                    .FirstOrDefaultAsync(ct);
+                if (before == null) return NotFound();
                 var receipt = await _receipts.VoidReceiptAsync(id, CurrentUserId, req.Reason, ct);
+                var after = new
+                {
+                    receipt.ReceiptId,
+                    receipt.ReceiptNumber,
+                    receipt.MarketId,
+                    receipt.ReceiptTypeId,
+                    receipt.TotalAmount,
+                    receipt.Status,
+                    receipt.VoidReason,
+                    receipt.CreditNoteRefId
+                };
+                _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Void", "Receipt", receipt.ReceiptId.ToString(), before, after));
+                await _db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 return Ok(new { message = "Receipt voided", creditNoteReceiptId = receipt.CreditNoteRefId });
             }
             catch (InvalidOperationException ex)
             {
                 return BadRequest(new { error = new { code = "VOID_FAILED", message = ex.Message } });
             }
+        }
+
+        [HttpDelete("{id:long}")]
+        [Authorize(Roles = "SuperAdmin")]
+        public async Task<IActionResult> Delete(long id, CancellationToken ct)
+        {
+            var receipt = await _db.Receipts
+                .Include(r => r.Details)
+                .FirstOrDefaultAsync(r => r.ReceiptId == id, ct);
+            if (receipt == null) return NotFound();
+
+            var before = new
+            {
+                receipt.ReceiptId,
+                receipt.ReceiptNumber,
+                receipt.MarketId,
+                receipt.ReceiptTypeId,
+                receipt.CustomerId,
+                receipt.EmployeeUserId,
+                receipt.IssueDate,
+                receipt.FinancialYear,
+                receipt.BaseAmount,
+                receipt.BaseAmountOverrideReason,
+                receipt.CGSTAmount,
+                receipt.SGSTAmount,
+                receipt.ParvanaFeeAmount,
+                receipt.TotalAmount,
+                receipt.AmountInWords,
+                receipt.PaymentMode,
+                receipt.Status,
+                receipt.VoidReason,
+                receipt.CreditNoteRefId,
+                receipt.ApplicantAddress,
+                Details = receipt.Details.Select(d => new { d.ReceiptDetailId, d.AccountHeadId, d.Particulars, d.Amount })
+            };
+            var deletedAt = DateTime.UtcNow;
+            receipt.IsDeleted = true;
+            receipt.DeletedAt = deletedAt;
+            receipt.UpdatedAt = deletedAt;
+            var after = new { receipt.ReceiptNumber, receipt.MarketId, receipt.IsDeleted, receipt.DeletedAt };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Delete", "Receipt", receipt.ReceiptId.ToString(), before, after));
+            await _db.SaveChangesAsync(ct);
+            return NoContent();
         }
     }
 }

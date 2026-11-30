@@ -21,11 +21,12 @@ namespace MandaiSystem.Api.Controllers
         public MarketsController(AppDbContext db) => _db = db;
 
         [HttpGet]
-        public async Task<IActionResult> List([FromQuery] string? search, [FromQuery] bool includeInactive = true, CancellationToken ct = default)
+        public async Task<IActionResult> List([FromQuery] string? search, [FromQuery] bool includeInactive = true, [FromQuery] bool forFeriParvana = false, CancellationToken ct = default)
         {
             var q = _db.Markets.AsQueryable();
             var allowedMarkets = User.IsMarketAdmin() ? null : User.GetAllowedMarketIds();
-            if (allowedMarkets != null) q = q.Where(m => allowedMarkets.Contains(m.MarketId));
+            if (forFeriParvana) q = q.Where(m => m.IsActive);
+            else if (allowedMarkets != null) q = q.Where(m => allowedMarkets.Contains(m.MarketId));
             if (!includeInactive) q = q.Where(m => m.IsActive);
             if (!string.IsNullOrWhiteSpace(search))
                 q = q.Where(m => m.MarketName.Contains(search) || m.MarketCode.Contains(search) || (m.Ward ?? string.Empty).Contains(search));
@@ -55,11 +56,13 @@ namespace MandaiSystem.Api.Controllers
         }
 
         [HttpDelete("{id:int}")]
-        [Authorize(Roles = "SuperAdmin,Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> Delete(int id, CancellationToken ct)
         {
             var market = await _db.Markets.FindAsync(new object[] { id }, ct);
             if (market == null) return NotFound();
+            var before = new { market.MarketId, market.MarketCode, market.MarketName, market.Address, market.Ward, market.IsActive };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Delete", "Market", market.MarketId.ToString(), before, null));
             _db.Markets.Remove(market);
             try
             {
@@ -151,11 +154,32 @@ namespace MandaiSystem.Api.Controllers
         }
 
         [HttpDelete("records/{id:long}")]
-        [Authorize(Roles = "SuperAdmin,Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> DeleteRecord(long id, CancellationToken ct)
         {
-            var permit = await _db.FeriParvanaPermits.FindAsync(new object[] { id }, ct);
+            var permit = await _db.FeriParvanaPermits.Include(x => x.Customer).Include(x => x.Market)
+                .FirstOrDefaultAsync(x => x.PermitId == id, ct);
             if (permit == null) return NotFound();
+            var receiptNumber = await _db.Receipts.IgnoreQueryFilters()
+                .Where(r => r.FeriParvanaPermitId == permit.PermitId)
+                .OrderByDescending(r => r.CreatedAt)
+                .Select(r => r.ReceiptNumber)
+                .FirstOrDefaultAsync(ct);
+            var before = new
+            {
+                permit.PermitId,
+                permit.CustomerId,
+                ApplicantName = permit.Customer.FullName,
+                ApplicantMobile = permit.Customer.MobileNumber,
+                permit.MarketId,
+                MarketName = permit.Market.MarketName,
+                permit.BusinessType,
+                permit.DateFrom,
+                permit.DateTo,
+                permit.Status,
+                ReceiptNumber = receiptNumber
+            };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Delete", "FeriParvanaPermit", permit.PermitId.ToString(), before, null));
             _db.FeriParvanaPermits.Remove(permit);
             try { await _db.SaveChangesAsync(ct); return NoContent(); }
             catch (DbUpdateException) { return BadRequest(new { error = new { code = "PERMIT_IN_USE", message = "This permit is referenced by a receipt and cannot be deleted." } }); }
@@ -179,7 +203,7 @@ namespace MandaiSystem.Api.Controllers
         {
             var mobile = NormalizeMobile(input.ApplicantMobileNumber);
             if (mobile.Length != 10) return BadRequest(new { error = new { code = "INVALID_MOBILE", message = "Applicant mobile number must be 10 digits." } });
-            if (string.IsNullOrWhiteSpace(input.ApplicantFullName) || string.IsNullOrWhiteSpace(input.ApplicantAddress) || string.IsNullOrWhiteSpace(input.BusinessType)) return BadRequest(new { error = new { code = "REQUIRED_FIELD", message = "Applicant name, address, and business type are required." } });
+            if (string.IsNullOrWhiteSpace(input.ApplicantFullName) || string.IsNullOrWhiteSpace(input.ApplicantAddress) || string.IsNullOrWhiteSpace(input.BusinessType)) return BadRequest(new { error = new { code = "REQUIRED_FIELD", message = "Customer Name, address, and business type are required." } });
             if (input.DateFrom.Date < IndiaToday()) return BadRequest(new { error = new { code = "INVALID_DATE_FROM", message = "Date From cannot be earlier than the current date." } });
             if (!await _db.Markets.AnyAsync(x => x.MarketId == input.MarketId && x.IsActive, ct)) return BadRequest(new { error = new { code = "INVALID_MARKET", message = "Market is not active." } });
             return null;
@@ -233,12 +257,53 @@ namespace MandaiSystem.Api.Controllers
             return Ok(receiptType);
         }
 
-        [HttpDelete("{id:int}")]
+        [HttpPut("{id:int}/fixed-amounts")]
         [Authorize(Roles = "SuperAdmin,Admin")]
+        public async Task<IActionResult> SetFixedAmounts(int id, SetFixedReceiptAmountsRequest input, CancellationToken ct)
+        {
+            if (input.FixedBaseAmount <= 0 || input.FixedSGSTAmount < 0 || input.FixedCGSTAmount < 0)
+                return BadRequest(new { error = new { code = "INVALID_FIXED_AMOUNTS", message = "Base amount must be positive and tax amounts cannot be negative." } });
+
+            var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { id }, ct);
+            if (receiptType == null) return NotFound();
+            if (!new[] { "Receipt", "Pheri Parvana", "Feri Parvana" }.Contains(receiptType.TypeName.Trim(), StringComparer.OrdinalIgnoreCase))
+                return BadRequest(new { error = new { code = "INVALID_RECEIPT_TYPE", message = "Fixed Pheri Parvana amounts can only be set for Pheri Parvana receipt types." } });
+
+            var accountHead = await _db.AccountHeads.FirstOrDefaultAsync(a => a.AccountHeadName == "फेरी परवाना शुल्क" && a.IsActive, ct);
+            if (accountHead == null)
+                return BadRequest(new { error = new { code = "INVALID_ACCOUNT_HEAD", message = "The active Pheri Parvana account head is missing. Apply the pending database migration first." } });
+
+            var before = new
+            {
+                receiptType.FixedBaseAmount,
+                receiptType.FixedSGSTAmount,
+                receiptType.FixedCGSTAmount,
+                receiptType.FixedAccountHeadId
+            };
+            receiptType.FixedBaseAmount = input.FixedBaseAmount;
+            receiptType.FixedSGSTAmount = input.FixedSGSTAmount;
+            receiptType.FixedCGSTAmount = input.FixedCGSTAmount;
+            receiptType.FixedAccountHeadId = accountHead.AccountHeadId;
+            var after = new
+            {
+                receiptType.FixedBaseAmount,
+                receiptType.FixedSGSTAmount,
+                receiptType.FixedCGSTAmount,
+                receiptType.FixedAccountHeadId
+            };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Update", "ReceiptType", receiptType.ReceiptTypeId.ToString(), before, after));
+            await _db.SaveChangesAsync(ct);
+            return Ok(new { receiptType.ReceiptTypeId, receiptType.TypeName, receiptType.FixedBaseAmount, receiptType.FixedSGSTAmount, receiptType.FixedCGSTAmount, receiptType.FixedAccountHeadId });
+        }
+
+        [HttpDelete("{id:int}")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> Delete(int id, CancellationToken ct)
         {
             var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { id }, ct);
             if (receiptType == null) return NotFound();
+            var before = new { receiptType.ReceiptTypeId, receiptType.TypeName, receiptType.IsActive };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Delete", "ReceiptType", receiptType.ReceiptTypeId.ToString(), before, null));
             _db.ReceiptTypes.Remove(receiptType);
             try
             {
@@ -503,6 +568,7 @@ namespace MandaiSystem.Api.Controllers
         }
 
         [HttpDelete("{id:int}")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> Delete(int id, CancellationToken ct)
         {
             var user = await _db.Users.FindAsync(new object[] { id }, ct);
@@ -510,6 +576,8 @@ namespace MandaiSystem.Api.Controllers
             if (user.MobileNumber == AdminMobileNumber)
                 return BadRequest(new { error = new { code = "ADMIN_DELETE_FORBIDDEN", message = "The reserved admin account cannot be deleted." } });
 
+            var before = new { user.UserId, user.FullName, user.MobileNumber, user.Email, user.RoleId, user.IsActive };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Delete", "User", user.UserId.ToString(), before, null));
             _db.Users.Remove(user);
             try
             {
@@ -610,10 +678,13 @@ namespace MandaiSystem.Api.Controllers
         }
 
         [HttpDelete("{id:int}")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> Delete(int id, CancellationToken ct)
         {
             var property = await _db.PropertyDetails.FindAsync(new object[] { id }, ct);
             if (property == null) return NotFound();
+            var before = new { property.PropertyId, property.CustomerId, property.MarketId, property.OtaGaleNo, property.UnitSevakar, property.ClosedAt };
+            _db.AuditLogs.Add(AuditLogRecorder.Create(User, HttpContext, "Delete", "Property", property.PropertyId.ToString(), before, null));
             _db.PropertyDetails.Remove(property);
             try
             {

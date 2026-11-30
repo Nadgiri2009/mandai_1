@@ -190,6 +190,8 @@ namespace MandaiSystem.Infrastructure.Data
                 e.Property(x => x.AmountInWords).HasMaxLength(300).IsRequired();
                 e.Property(x => x.PaymentMode).HasConversion<string>().HasMaxLength(20);
                 e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+                e.Property(x => x.IsDeleted).HasDefaultValue(false);
+                e.HasQueryFilter(x => !x.IsDeleted);
                 e.HasOne(x => x.Market).WithMany().HasForeignKey(x => x.MarketId);
                 e.HasOne(x => x.ReceiptType).WithMany().HasForeignKey(x => x.ReceiptTypeId);
                 e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId);
@@ -219,6 +221,7 @@ namespace MandaiSystem.Infrastructure.Data
                 e.HasOne(x => x.Receipt).WithMany(r => r.Details).HasForeignKey(x => x.ReceiptId);
                 e.HasOne(x => x.AccountHead).WithMany().HasForeignKey(x => x.AccountHeadId).OnDelete(DeleteBehavior.Restrict);
                 e.HasIndex(x => x.ReceiptId);
+                e.HasQueryFilter(x => !x.Receipt.IsDeleted);
             });
 
             b.Entity<Payment>(e =>
@@ -229,6 +232,7 @@ namespace MandaiSystem.Infrastructure.Data
                 e.HasOne(x => x.Receipt).WithOne(r => r.Payment).HasForeignKey<Payment>(x => x.ReceiptId);
                 e.Property(x => x.Gateway).HasMaxLength(50).IsRequired();
                 e.Property(x => x.TransactionId).HasMaxLength(100).IsRequired();
+                e.HasQueryFilter(x => !x.Receipt.IsDeleted);
             });
 
             b.Entity<SmsTemplate>(e =>

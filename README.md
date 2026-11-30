@@ -110,7 +110,7 @@ authorization policies, and market-scope checks remain enabled.
 4. Optionally add a Rate Card, Business Types, Education Types.
 5. The single database script registers the supplied officers and their
   market assignments, or create/assign additional officers from the admin panel.
-6. Issue a receipt or create a Pheri Parvana receipt.
+6. Issue a receipt or create a Receipt receipt.
 
 ## RBAC login flow
 
@@ -134,7 +134,7 @@ Authorization: Bearer <superadmin-access-token>
 ```
 
 Only active markets can be assigned. Removing an assignment ends its active
-period; it does not delete historical receipts or Pheri Parvana receipts.
+period; it does not delete historical receipts or Receipt receipts.
 
 ### Officer login
 

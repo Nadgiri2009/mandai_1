@@ -14,11 +14,14 @@ namespace MandaiSystem.Infrastructure.Services
         public decimal TotalAmount { get; set; }
     }
 
-    // All tax rates and fee amounts are read from GSTConfiguration for the
-    // market + date in question (falling back to the global/default row).
-    // Nothing here is a hardcoded percentage or rupee value.
+    // Tax rates come from GSTConfiguration; Pheri Parvana uses its configured
+    // fixed amounts or the specified default tariff.
     public class ReceiptService
     {
+        const decimal DefaultPheriBaseAmount = 4100m;
+        const decimal DefaultPheriSgstAmount = 450m;
+        const decimal DefaultPheriCgstAmount = 450m;
+
         readonly AppDbContext _db;
         readonly IReceiptNumberGenerator _numberGen;
         readonly ISmsSender _sms;
@@ -77,6 +80,37 @@ namespace MandaiSystem.Infrastructure.Services
         public async Task<ReceiptCalculation> CalculateAsync(int marketId, int receiptTypeId, decimal requestedBaseAmount, DateTime asOf, CancellationToken ct = default)
         {
             var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { receiptTypeId }, ct);
+            if (receiptType is not null && IsPheriParvanaType(receiptType.TypeName))
+            {
+                if (receiptType.FixedBaseAmount is null && receiptType.FixedSGSTAmount is null && receiptType.FixedCGSTAmount is null)
+                {
+                    if (requestedBaseAmount != DefaultPheriBaseAmount)
+                        throw new InvalidOperationException($"Base amount for {receiptType.TypeName} must be {DefaultPheriBaseAmount:0.00}.");
+                    return new ReceiptCalculation
+                    {
+                        BaseAmount = DefaultPheriBaseAmount,
+                        SGSTAmount = DefaultPheriSgstAmount,
+                        CGSTAmount = DefaultPheriCgstAmount,
+                        TotalAmount = DefaultPheriBaseAmount + DefaultPheriSgstAmount + DefaultPheriCgstAmount
+                    };
+                }
+
+                if (receiptType.FixedBaseAmount is not decimal configuredBase
+                    || receiptType.FixedSGSTAmount is not decimal configuredSgst
+                    || receiptType.FixedCGSTAmount is not decimal configuredCgst)
+                    throw new InvalidOperationException("Pheri Parvana pricing is incomplete. Configure the base amount, SGST, and CGST in Master Management.");
+
+                if (requestedBaseAmount != configuredBase)
+                    throw new InvalidOperationException($"Base amount for {receiptType.TypeName} must be {configuredBase:0.00}.");
+                return new ReceiptCalculation
+                {
+                    BaseAmount = configuredBase,
+                    SGSTAmount = configuredSgst,
+                    CGSTAmount = configuredCgst,
+                    TotalAmount = configuredBase + configuredSgst + configuredCgst
+                };
+            }
+
             if (receiptType?.FixedBaseAmount is decimal fixedBase && receiptType.FixedCGSTAmount is decimal fixedCgst && receiptType.FixedSGSTAmount is decimal fixedSgst)
             {
                 if (requestedBaseAmount != fixedBase)
@@ -97,6 +131,7 @@ namespace MandaiSystem.Infrastructure.Services
         {
             var receiptType = await _db.ReceiptTypes.FindAsync(new object[] { receiptTypeId }, ct);
             if (receiptType?.FixedBaseAmount != null) return receiptType.FixedBaseAmount;
+            if (IsPheriParvanaType(receiptType?.TypeName)) return DefaultPheriBaseAmount;
             var rc = await _db.RateCards
                 .Where(r => r.MarketId == marketId && r.ReceiptTypeId == receiptTypeId
                     && r.EffectiveFrom <= asOf && (r.EffectiveTo == null || r.EffectiveTo >= asOf))
@@ -105,6 +140,14 @@ namespace MandaiSystem.Infrastructure.Services
             if (rc == null) return null;
             if (rc.UnitType == "PerSqFt" && unitSevakar.HasValue) return Math.Round(rc.Rate * unitSevakar.Value, 2);
             return rc.Rate; // Fixed
+        }
+
+        static bool IsPheriParvanaType(string? typeName)
+        {
+            var normalizedName = typeName?.Trim();
+            return string.Equals(normalizedName, "Receipt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalizedName, "Pheri Parvana", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalizedName, "Feri Parvana", StringComparison.OrdinalIgnoreCase);
         }
 
         public async Task<(Receipt receipt, string? paymentUrl, string? paymentGateway, string? gatewayRef)> CreateReceiptAsync(

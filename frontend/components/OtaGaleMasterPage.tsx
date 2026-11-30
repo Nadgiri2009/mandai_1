@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface Market {
   marketId: number;
@@ -33,6 +34,8 @@ interface OtaGaleMasterPageProps {
 }
 
 export default function OtaGaleMasterPage({ recordType }: OtaGaleMasterPageProps) {
+  const { user } = useAuth();
+  const canDelete = user?.role === "SuperAdmin";
   const [markets, setMarkets] = useState<Market[]>([]);
   const [properties, setProperties] = useState<PropertyRow[]>([]);
   const [propertySearch, setPropertySearch] = useState("");
@@ -267,7 +270,7 @@ export default function OtaGaleMasterPage({ recordType }: OtaGaleMasterPageProps
                         });
                       }}
                     />
-                    <ActionIconButton icon="delete" label={`Delete ${property.otaGaleNo}`} onClick={() => handleDelete(property.propertyId)} />
+                    {canDelete && <ActionIconButton icon="delete" label={`Delete ${property.otaGaleNo}`} onClick={() => handleDelete(property.propertyId)} />}
                     </div>
                   </td>
                 </tr>

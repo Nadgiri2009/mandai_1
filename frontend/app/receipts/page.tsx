@@ -3,28 +3,43 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
-import { ActionIconSvg } from "@/components/ActionIconButton";
+import ActionIconButton, { ActionIconSvg } from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
 import "jspdf-autotable";
 
 interface ReceiptRow {
+  receiptId: number;
   receiptNumber: string;
   issueDate: string;
   customerName: string;
   marketName: string;
+  employeeName: string;
   totalAmount: number;
   paymentMode: string;
   status: string;
 }
 interface ListResponse { total: number; page: number; pageSize: number; items: ReceiptRow[]; }
+interface EmployeeOption { userId: number; fullName: string; }
+interface MarketOption { marketId: number; marketName: string; }
 
 export default function ReceiptsListPage() {
+  const { user, isReady } = useAuth();
+  const canViewAll = user?.role === "Admin" || user?.role === "SuperAdmin";
+  const canDelete = user?.role === "SuperAdmin";
   const [data, setData] = useState<ListResponse | null>(null);
   const [status, setStatus] = useState("");
   const [paymentMode, setPaymentMode] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [marketId, setMarketId] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [markets, setMarkets] = useState<MarketOption[]>([]);
   const [page, setPage] = useState(1);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   function exportCSV() {
@@ -37,6 +52,7 @@ export default function ReceiptsListPage() {
         Date: new Date(r.issueDate).toLocaleDateString("en-IN"),
         Customer: r.customerName,
         Market: r.marketName,
+        Employee: r.employeeName,
         Amount: r.totalAmount.toFixed(2),
         Mode: r.paymentMode,
         Status: r.status,
@@ -58,6 +74,7 @@ export default function ReceiptsListPage() {
       { header: "Date", dataKey: "issueDate" },
       { header: "Customer", dataKey: "customerName" },
       { header: "Market", dataKey: "marketName" },
+      { header: "Employee", dataKey: "employeeName" },
       { header: "Amount", dataKey: "totalAmount" },
       { header: "Mode", dataKey: "paymentMode" },
       { header: "Status", dataKey: "status" }
@@ -68,6 +85,7 @@ export default function ReceiptsListPage() {
       issueDate: new Date(r.issueDate).toLocaleDateString("en-IN"),
       customerName: r.customerName,
       marketName: r.marketName,
+      employeeName: r.employeeName,
       totalAmount: `₹${r.totalAmount.toFixed(2)}`,
       paymentMode: r.paymentMode,
       status: r.status,
@@ -80,7 +98,7 @@ export default function ReceiptsListPage() {
       theme: "striped",
       headStyles: { fillColor: [242, 242, 242], textColor: [34, 34, 34], fontStyle: "bold" },
       styles: { fontSize: 10, cellPadding: 4, halign: "left" },
-      columnStyles: { 4: { halign: "right" } }
+      columnStyles: { 5: { halign: "right" } }
     });
 
     doc.text(`Receipts - Page ${page}`, 40, 24);
@@ -92,17 +110,43 @@ export default function ReceiptsListPage() {
   }
 
   useEffect(() => {
+    if (!isReady || !canViewAll) return;
+    api.get<MarketOption[]>("/masters/markets?includeInactive=false").then(setMarkets)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load markets."));
+    api.get<EmployeeOption[]>("/masters/employees").then(setEmployees)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load employees."));
+  }, [isReady, canViewAll]);
+
+  useEffect(() => {
+    if (!isReady || !user) return;
+    const queryEmployeeId = canViewAll ? employeeId : user.userId;
     const qs = new URLSearchParams({
       page: String(page),
       pageSize: "10",
       ...(status ? { status } : {}),
-      ...(paymentMode ? { paymentMode } : {})
+      ...(paymentMode ? { paymentMode } : {}),
+      ...(queryEmployeeId ? { employeeId: queryEmployeeId } : {}),
+      ...(canViewAll && marketId ? { marketId } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to: `${to}T23:59:59.999` } : {})
     });
     api
       .get<ListResponse>(`/receipts?${qs.toString()}`)
-      .then(setData)
+      .then((response) => { setData(response); setError(null); })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load receipts."));
-  }, [page, status, paymentMode]);
+  }, [page, status, paymentMode, employeeId, marketId, from, to, refreshKey, isReady, user?.userId, canViewAll]);
+
+  async function deleteReceipt(receipt: ReceiptRow) {
+    if (!window.confirm(`Remove receipt ${receipt.receiptNumber} from active records? This action will be audited.`)) return;
+    setError(null);
+    try {
+      await api.delete(`/receipts/${receipt.receiptId}`);
+      if (data?.items.length === 1 && page > 1) setPage((currentPage) => currentPage - 1);
+      else setRefreshKey((key) => key + 1);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete receipt.");
+    }
+  }
 
   return (
     <AppShell>
@@ -112,23 +156,59 @@ export default function ReceiptsListPage() {
           <p className="text-sm text-slate-500">All issued receipts, live from the database.</p>
         </div>
         <div className="mobile-toolbar items-center">
-          <select className="input-field w-40" value={paymentMode} onChange={(e) => { setPaymentMode(e.target.value); setPage(1); }}>
-            <option value="">All payment modes</option>
-            <option value="Cash">Cash</option>
-            <option value="Card">Card</option>
-            <option value="UPI">UPI</option>
-          </select>
-          <select className="input-field w-40" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-            <option value="">All statuses</option>
-            <option value="Paid">Paid</option>
-            <option value="Void">Void</option>
-          </select>
           <div className="mobile-actions">
             <button className="btn-secondary" onClick={exportCSV} disabled={!data}>Export CSV</button>
             <button className="btn-secondary" onClick={exportPDF} disabled={!data}>Export PDF</button>
           </div>
         </div>
       </div>
+
+      <section className="card mb-5 grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
+        {canViewAll && (
+          <>
+            <div>
+              <label className="label-field">Created By</label>
+              <select className="input-field w-full" value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setPage(1); }}>
+                <option value="">All users</option>
+                {employees.map((employee) => <option key={employee.userId} value={employee.userId}>{employee.fullName}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label-field">Market</label>
+              <select className="input-field w-full" value={marketId} onChange={(e) => { setMarketId(e.target.value); setPage(1); }}>
+                <option value="">All markets</option>
+                {markets.map((market) => <option key={market.marketId} value={market.marketId}>{market.marketName}</option>)}
+              </select>
+            </div>
+          </>
+        )}
+        <div>
+          <label className="label-field">From date</label>
+          <input className="input-field w-full" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
+        </div>
+        <div>
+          <label className="label-field">To date</label>
+          <input className="input-field w-full" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
+        </div>
+        <div>
+          <label className="label-field">Payment mode</label>
+          <select className="input-field w-full" value={paymentMode} onChange={(e) => { setPaymentMode(e.target.value); setPage(1); }}>
+            <option value="">All payment modes</option>
+            <option value="Cash">Cash</option>
+            <option value="Card">Card</option>
+            <option value="UPI">UPI</option>
+            <option value="Bank">Bank</option>
+          </select>
+        </div>
+        <div>
+          <label className="label-field">Status</label>
+          <select className="input-field w-full" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">All statuses</option>
+            <option value="Paid">Paid</option>
+            <option value="Void">Void</option>
+          </select>
+        </div>
+      </section>
 
       {error && <p className="text-civic-rose text-sm mb-4">{error}</p>}
 
@@ -141,10 +221,11 @@ export default function ReceiptsListPage() {
               <th className="py-2 pr-4">Date</th>
               <th className="py-2 pr-4">Customer</th>
               <th className="py-2 pr-4">Market</th>
+              <th className="py-2 pr-4">Created By</th>
               <th className="py-2 pr-4">Amount</th>
               <th className="py-2 pr-4">Mode</th>
               <th className="py-2 pr-4">Status</th>
-              <th className="py-2">Receipt</th>
+              <th className="py-2">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -155,10 +236,12 @@ export default function ReceiptsListPage() {
                 <td className="py-2 pr-4">{new Date(r.issueDate).toLocaleDateString("en-IN")}</td>
                 <td className="py-2 pr-4">{r.customerName}</td>
                 <td className="py-2 pr-4">{r.marketName}</td>
+                <td className="py-2 pr-4">{r.employeeName}</td>
                 <td className="py-2 pr-4">₹{r.totalAmount.toFixed(2)}</td>
                 <td className="py-2 pr-4">{r.paymentMode}</td>
                 <td className="py-2 pr-4">{r.status}</td>
                 <td className="py-2">
+                  <div className="flex items-center gap-1">
                   <Link
                     href={`/receipts/${r.receiptNumber}`}
                     aria-label={`View and print receipt ${r.receiptNumber}`}
@@ -167,11 +250,13 @@ export default function ReceiptsListPage() {
                   >
                     <ActionIconSvg name="view" />
                   </Link>
+                  {canDelete && <ActionIconButton icon="delete" label={`Delete receipt ${r.receiptNumber}`} onClick={() => deleteReceipt(r)} />}
+                  </div>
                 </td>
               </tr>
             ))}
             {data && data.items.length === 0 && (
-              <tr><td colSpan={9} className="py-6 text-center text-xs text-slate-400">No receipts found.</td></tr>
+              <tr><td colSpan={10} className="py-6 text-center text-xs text-slate-400">No receipts found.</td></tr>
             )}
           </tbody>
         </table></div>

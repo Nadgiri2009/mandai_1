@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface Employee {
   userId: number;
@@ -28,6 +29,8 @@ interface RoleOption {
 }
 
 export default function EmployeesMasterPage() {
+  const { user } = useAuth();
+  const canDelete = user?.role === "SuperAdmin";
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [markets, setMarkets] = useState<Market[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -186,7 +189,7 @@ export default function EmployeesMasterPage() {
                   ) : (
                     <div className="flex items-center gap-1">
                       <ActionIconButton icon="edit" label={`Edit ${e.fullName}`} onClick={() => startEdit(e)} />
-                      <ActionIconButton icon="delete" label={`Delete ${e.fullName}`} onClick={async () => {
+                      {canDelete && <ActionIconButton icon="delete" label={`Delete ${e.fullName}`} onClick={async () => {
                         if (!window.confirm("Delete this user?")) return;
                         setError(null);
                         try {
@@ -195,7 +198,7 @@ export default function EmployeesMasterPage() {
                         } catch (err) {
                           setError(err instanceof ApiError ? err.message : "Could not delete user.");
                         }
-                      }} />
+                      }} />}
                     </div>
                   )}
                 </td>

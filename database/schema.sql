@@ -135,6 +135,8 @@ CREATE TABLE Receipts (
     -- at the application layer, so the DB-level constraint was removed rather
     -- than fought with. The column and index remain.
     CreditNoteRefId                                  BIGINT NULL,
+    IsDeleted                                           BIT NOT NULL DEFAULT 0,
+    DeletedAt                                           DATETIME2 NULL,
     CreatedAt                                          DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     UpdatedAt                                            DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
 );
@@ -269,7 +271,7 @@ INSERT INTO Roles (RoleName) SELECT 'Auditor' WHERE NOT EXISTS (SELECT 1 FROM Ro
 
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Ota' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Ota');
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Gale' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Gale');
-INSERT INTO ReceiptTypes (TypeName) SELECT 'Pheri Parvana' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Pheri Parvana');
+INSERT INTO ReceiptTypes (TypeName) SELECT 'Receipt' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Receipt');
 
 CREATE UNIQUE INDEX UX_EMA_User_Market_Active
     ON EmployeeMarketAssignment(UserId, MarketId)
@@ -290,9 +292,9 @@ FROM (VALUES
     ('Receipt.View', 'View receipts'),
     ('Receipt.Print', 'Print receipts'),
     ('Receipt.Cancel', 'Cancel receipts'),
-    ('PheriParvana.Create', 'Create Pheri Parvana receipts'),
-    ('PheriParvana.View', 'View Pheri Parvana receipts'),
-    ('PheriParvana.Print', 'Print Pheri Parvana receipts'),
+    ('PheriParvana.Create', 'Create Receipt receipts'),
+    ('PheriParvana.View', 'View Receipt receipts'),
+    ('PheriParvana.Print', 'Print Receipt receipts'),
     ('Payment.Create', 'Create payments'),
     ('Payment.View', 'View payments'),
     ('Report.View', 'View reports'),
@@ -400,7 +402,8 @@ SET FixedBaseAmount = 4100,
     FixedAccountHeadId = ah.AccountHeadId
 FROM ReceiptTypes rt
 CROSS JOIN AccountHeads ah
-WHERE rt.TypeName = 'Pheri Parvana' AND ah.AccountHeadName = N'फेरी परवाना शुल्क';
+WHERE rt.TypeName IN ('Receipt', 'Pheri Parvana', 'Feri Parvana')
+  AND ah.AccountHeadName = N'फेरी परवाना शुल्क';
 
 CREATE TABLE FeriParvanaPermits (
     PermitId          BIGINT IDENTITY PRIMARY KEY,

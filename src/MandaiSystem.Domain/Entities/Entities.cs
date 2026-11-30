@@ -63,7 +63,7 @@ namespace MandaiSystem.Domain.Entities
     public class ReceiptType
     {
         public int ReceiptTypeId { get; set; }
-        public string TypeName { get; set; } = default!; // Ota, Gale, Pheri Parvana
+        public string TypeName { get; set; } = default!; // Ota, Gale, Receipt
         public bool IsActive { get; set; } = true;
         public decimal? FixedBaseAmount { get; set; }
         public decimal? FixedCGSTAmount { get; set; }
@@ -202,6 +202,8 @@ namespace MandaiSystem.Domain.Entities
         public int? AccountHeadId { get; set; }
         public AccountHead? AccountHead { get; set; }
         public string? ApplicantAddress { get; set; }
+        public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
         public ICollection<ReceiptDetail> Details { get; set; } = new List<ReceiptDetail>();
         public Payment? Payment { get; set; }
         public ICollection<SmsLog> SmsLogs { get; set; } = new List<SmsLog>();

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface ReceiptType {
   receiptTypeId: number;
@@ -12,6 +13,8 @@ interface ReceiptType {
 }
 
 export default function ReceiptTypesMasterPage() {
+  const { user } = useAuth();
+  const canDelete = user?.role === "SuperAdmin";
   const [receiptTypes, setReceiptTypes] = useState<ReceiptType[]>([]);
   const [form, setForm] = useState({ typeName: "", isActive: true });
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -112,7 +115,7 @@ export default function ReceiptTypesMasterPage() {
                 <td className="py-2">
                   <div className="flex items-center gap-1">
                     <ActionIconButton icon="edit" label={`Edit ${receiptType.typeName}`} onClick={() => startEdit(receiptType)} />
-                    <ActionIconButton icon="delete" label={`Delete ${receiptType.typeName}`} onClick={() => handleDelete(receiptType.receiptTypeId)} />
+                    {canDelete && <ActionIconButton icon="delete" label={`Delete ${receiptType.typeName}`} onClick={() => handleDelete(receiptType.receiptTypeId)} />}
                   </div>
                 </td>
               </tr>

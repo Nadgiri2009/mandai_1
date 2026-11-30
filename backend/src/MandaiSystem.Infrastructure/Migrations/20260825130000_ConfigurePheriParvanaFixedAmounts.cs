@@ -15,7 +15,7 @@ namespace MandaiSystem.Infrastructure.Migrations
 
             migrationBuilder.Sql(@"
                 IF NOT EXISTS (SELECT 1 FROM AccountHeads WHERE AccountHeadName = N'फेरी परवाना शुल्क')
-                    INSERT INTO AccountHeads (AccountHeadName) VALUES (N'फेरी परवाना शुल्क');
+                    INSERT INTO AccountHeads (AccountHeadName, IsActive) VALUES (N'फेरी परवाना शुल्क', 1);
 
                 UPDATE rt
                 SET FixedBaseAmount = 4100,
@@ -24,7 +24,7 @@ namespace MandaiSystem.Infrastructure.Migrations
                     FixedAccountHeadId = ah.AccountHeadId
                 FROM ReceiptTypes rt
                 CROSS JOIN AccountHeads ah
-                WHERE rt.TypeName = N'Pheri Parvana'
+                WHERE rt.TypeName IN (N'Receipt', N'Pheri Parvana', N'Feri Parvana')
                   AND ah.AccountHeadName = N'फेरी परवाना शुल्क';");
         }
 

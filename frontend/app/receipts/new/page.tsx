@@ -23,8 +23,6 @@ interface ReceiptResult {
   paymentUrl?: string;
 }
 
-const FERI_FIXED_AMOUNTS = { base: 4100, cgst: 450, sgst: 450, total: 5000 };
-
 export default function NewReceiptPage() {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [receiptTypes, setReceiptTypes] = useState<ReceiptType[]>([]);
@@ -43,7 +41,8 @@ export default function NewReceiptPage() {
   const [baseAmount, setBaseAmount] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
   const [suggestedAmount, setSuggestedAmount] = useState<number | null>(null);
-  const [fixedAmounts, setFixedAmounts] = useState<{ cgst: number; sgst: number; total: number } | null>(null);
+  const [amountBreakdown, setAmountBreakdown] = useState<{ base: number; cgst: number; sgst: number; parvanaFee: number; total: number } | null>(null);
+  const [amountBreakdownLoading, setAmountBreakdownLoading] = useState(false);
   const [paymentMode, setPaymentMode] = useState("Cash");
   const [applicantAddress, setApplicantAddress] = useState("");
   const [businessType, setBusinessType] = useState("");
@@ -63,16 +62,14 @@ export default function NewReceiptPage() {
   } | null>(null);
   const printRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    setMarketsLoading(true);
-    api.get<Market[]>('/masters/markets')
-      .then((r) => {
-        setMarkets(r);
-        if (r.length === 1) setMarketId(r[0].marketId);
-      })
-      .catch(() => setMarkets([]))
-      .finally(() => setMarketsLoading(false));
+  const selectedReceiptTypeName = receiptTypes.find((t) => t.receiptTypeId === receiptTypeId)?.typeName ?? "";
+  const selectedReceiptTypeKey = selectedReceiptTypeName.trim().toLowerCase();
+  const isFeriReceipt = ["receipt", "pheri parvana", "feri parvana"].includes(selectedReceiptTypeKey);
+  const isOtaReceipt = selectedReceiptTypeKey === "ota";
+  const isGaleReceipt = selectedReceiptTypeKey === "gale";
+  const propertyLabel = isOtaReceipt ? "OTA No." : isGaleReceipt ? "GALE No." : "Ota/Gale No.";
 
+  useEffect(() => {
     setReceiptTypesLoading(true);
     api.get<ReceiptType[]>('/masters/receipt-types')
       .then((r) => setReceiptTypes(r))
@@ -81,20 +78,30 @@ export default function NewReceiptPage() {
         setError(err instanceof ApiError ? err.message : "Could not load receipt types.");
       })
       .finally(() => setReceiptTypesLoading(false));
-
   }, []);
 
-  const selectedReceiptTypeName = receiptTypes.find((t) => t.receiptTypeId === receiptTypeId)?.typeName ?? "";
-  const selectedReceiptTypeKey = selectedReceiptTypeName.trim().toLowerCase();
-  const isFeriReceipt = selectedReceiptTypeKey === "pheri parvana" || selectedReceiptTypeKey === "feri parvana";
-  const isOtaReceipt = selectedReceiptTypeKey === "ota";
-  const isGaleReceipt = selectedReceiptTypeKey === "gale";
-  const propertyLabel = isOtaReceipt ? "OTA No." : isGaleReceipt ? "GALE No." : "Ota/Gale No.";
+  useEffect(() => {
+    setMarketsLoading(true);
+    const path = `/masters/markets?includeInactive=false${isFeriReceipt ? "&forFeriParvana=true" : ""}`;
+    api.get<Market[]>(path)
+      .then((availableMarkets) => {
+        setMarkets(availableMarkets);
+        setMarketId((current) => {
+          if (current && availableMarkets.some((market) => market.marketId === current)) return current;
+          return availableMarkets.length === 1 ? availableMarkets[0].marketId : "";
+        });
+      })
+      .catch((err) => {
+        setMarkets([]);
+        setError(err instanceof ApiError ? err.message : "Could not load markets.");
+      })
+      .finally(() => setMarketsLoading(false));
+  }, [isFeriReceipt]);
 
   useEffect(() => {
     setPropertyNumber("");
     setOptions([]);
-    if (!marketId || !receiptTypeId) return;
+    if (!marketId || !receiptTypeId || isFeriReceipt) return;
 
     setOptionsLoading(true);
     const path = isOtaReceipt
@@ -116,25 +123,58 @@ export default function NewReceiptPage() {
       })
       .catch(() => setOptions([]))
       .finally(() => setOptionsLoading(false));
-  }, [marketId, receiptTypeId, receiptTypes]);
+  }, [marketId, receiptTypeId, receiptTypes, isFeriReceipt]);
+
   useEffect(() => {
-    if (!marketId || !receiptTypeId) { setSuggestedAmount(null); setFixedAmounts(null); return; }
+    if (!marketId || !receiptTypeId) {
+      setSuggestedAmount(null);
+      setAmountBreakdown(null);
+      setAmountBreakdownLoading(false);
+      return;
+    }
+    let active = true;
+    setSuggestedAmount(null);
+    setAmountBreakdown(null);
+    setError(null);
+    setAmountBreakdownLoading(true);
     const qs = new URLSearchParams({
       marketId: String(marketId),
       receiptTypeId: String(receiptTypeId)
     });
     api
-      .get<{ suggestedBaseAmount: number | null; fixedCgstAmount?: number; fixedSgstAmount?: number; fixedTotalAmount?: number }>(`/receipts/suggest-base-amount?${qs.toString()}`)
+      .get<{
+        suggestedBaseAmount: number | null;
+        amountBreakdown?: { baseAmount: number; cgstAmount: number; sgstAmount: number; parvanaFeeAmount: number; totalAmount: number } | null;
+      }>(`/receipts/suggest-base-amount?${qs.toString()}`)
       .then((r) => {
+        if (!active) return;
         setSuggestedAmount(r.suggestedBaseAmount);
-        setFixedAmounts(r.fixedCgstAmount != null && r.fixedSgstAmount != null && r.fixedTotalAmount != null ? { cgst: r.fixedCgstAmount, sgst: r.fixedSgstAmount, total: r.fixedTotalAmount } : null);
+        setAmountBreakdown(r.amountBreakdown ? {
+          base: r.amountBreakdown.baseAmount,
+          cgst: r.amountBreakdown.cgstAmount,
+          sgst: r.amountBreakdown.sgstAmount,
+          parvanaFee: r.amountBreakdown.parvanaFeeAmount,
+          total: r.amountBreakdown.totalAmount
+        } : null);
+        setError(null);
       })
-      .catch(() => { setSuggestedAmount(null); setFixedAmounts(null); });
+      .catch((err) => {
+        if (!active) return;
+        setSuggestedAmount(null);
+        setAmountBreakdown(null);
+        setError(err instanceof ApiError ? err.message : "Could not load the receipt amount configuration.");
+      })
+      .finally(() => { if (active) setAmountBreakdownLoading(false); });
+    return () => { active = false; };
   }, [marketId, receiptTypeId]);
 
   useEffect(() => {
-    if (isFeriReceipt) setBaseAmount(String(FERI_FIXED_AMOUNTS.base));
-  }, [isFeriReceipt, suggestedAmount]);
+    if (isFeriReceipt) {
+      setBaseAmount(String(amountBreakdown?.base ?? suggestedAmount ?? ""));
+    } else {
+      setBaseAmount(suggestedAmount == null ? "" : String(suggestedAmount));
+    }
+  }, [isFeriReceipt, amountBreakdown, suggestedAmount]);
 
   useEffect(() => {
     if (!isFeriReceipt || !marketId) return;
@@ -156,7 +196,7 @@ export default function NewReceiptPage() {
     if (!employeeName.trim()) { setError("Employee name is required."); return; }
     if (customerMobile.length !== 10) { setError("Customer mobile number must be 10 digits."); return; }
     if (!isFeriReceipt && !propertyNumber.trim()) { setError(`Enter ${propertyLabel}`); return; }
-    const effectiveBaseAmount = isFeriReceipt ? FERI_FIXED_AMOUNTS.base : Number(baseAmount);
+    const effectiveBaseAmount = isFeriReceipt ? amountBreakdown?.base ?? 0 : Number(baseAmount);
     if (!effectiveBaseAmount || effectiveBaseAmount <= 0) { setError("Enter a valid base amount."); return; }
     if (isFeriReceipt && (!applicantAddress.trim() || !businessType.trim() || !dateFrom || !particulars.trim())) {
       setError("Enter applicant address, business type, Date From, and particulars."); return;
@@ -409,7 +449,7 @@ export default function NewReceiptPage() {
               onChange={(e) => setCustomerMobile(e.target.value.replace(/\D/g, ""))} />
           </div>
           <div>
-            <label className="label-field">{isFeriReceipt ? "Applicant Name" : "Customer Name"}</label>
+            <label className="label-field">{isFeriReceipt ? "Customer Name" : "Customer Name"}</label>
             <input className="input-field" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
           </div>
         </div>
@@ -459,11 +499,24 @@ export default function NewReceiptPage() {
             </div>
           </div>
           {isFeriReceipt && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div><label className="label-field">CGST</label><input className="input-field bg-slate-100" value={`₹${(fixedAmounts?.cgst ?? FERI_FIXED_AMOUNTS.cgst).toFixed(2)}`} readOnly /></div>
-              <div><label className="label-field">SGST</label><input className="input-field bg-slate-100" value={`₹${(fixedAmounts?.sgst ?? FERI_FIXED_AMOUNTS.sgst).toFixed(2)}`} readOnly /></div>
-              <div><label className="label-field">Total Amount</label><input className="input-field bg-slate-100" value={`₹${(fixedAmounts?.total ?? FERI_FIXED_AMOUNTS.total).toFixed(2)}`} readOnly /></div>
-            </div>
+            amountBreakdown ? (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                  <div><label className="label-field">Base Amount</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.base.toFixed(2)}`} readOnly /></div>
+                  <div><label className="label-field">SGST</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.sgst.toFixed(2)}`} readOnly /></div>
+                  <div><label className="label-field">CGST</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.cgst.toFixed(2)}`} readOnly /></div>
+                  <div><label className="label-field">Parvana Fee</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.parvanaFee.toFixed(2)}`} readOnly /></div>
+                  <div><label className="label-field">Total Amount</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.total.toFixed(2)}`} readOnly /></div>
+                </div>
+                <p role="status" className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
+                  {formatRupees(amountBreakdown.base)} + {formatRupees(amountBreakdown.sgst)} SGST + {formatRupees(amountBreakdown.cgst)} CGST
+                  {amountBreakdown.parvanaFee > 0 && <> + {formatRupees(amountBreakdown.parvanaFee)} Parvana Fee</>}
+                  {" = "}{formatRupees(amountBreakdown.total)}
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">{amountBreakdownLoading ? "Loading the configured amount breakdown…" : "The server-calculated amount breakdown is unavailable. Check the receipt-type and GST configuration."}</p>
+            )
           )}
           {!isFeriReceipt && suggestedAmount != null && Number(baseAmount) !== suggestedAmount && baseAmount !== "" && (
             <div className="mt-3">
@@ -471,9 +524,7 @@ export default function NewReceiptPage() {
               <input className="input-field" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
             </div>
           )}
-          <p className="text-xs text-slate-500 mt-2">
-            CGST, SGST, and Parvana Fee are computed server-side from the active GST Configuration for this market and date.
-          </p>
+
         </div>
 
         {pendingPaymentInfo && !result && (
@@ -517,9 +568,14 @@ export default function NewReceiptPage() {
       )}
 
       {error && <p className="text-civic-rose text-sm">{error}</p>}
+      {isFeriReceipt && !amountBreakdown && !amountBreakdownLoading && (
+        <p className="text-xs text-amber-700">
+          Receipt generation is paused until the server returns a valid amount breakdown. Ask an administrator to verify the Pheri Parvana pricing and account-head configuration.
+        </p>
+      )}
 
-        <button type="submit" disabled={busy} className="btn-primary">
-          {busy ? "Generating…" : "Save & Generate Receipt"}
+      <button type="submit" disabled={busy || (isFeriReceipt && (!amountBreakdown || amountBreakdownLoading))} className="btn-primary">
+          {busy ? "Generating…" : "Generate Receipt"}
         </button>
       </form>
     </AppShell>
@@ -533,6 +589,10 @@ function Row({ label, value, bold }: { label: string; value: number; bold?: bool
       <dd>₹{value.toFixed(2)}</dd>
     </div>
   );
+}
+
+function formatRupees(amount: number): string {
+  return `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
 function StatusPill({ status }: { status: string }) {

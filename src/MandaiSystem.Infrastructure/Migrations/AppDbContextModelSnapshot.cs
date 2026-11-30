@@ -22,6 +22,30 @@ namespace MandaiSystem.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("MandaiSystem.Domain.Entities.AccountHead", b =>
+                {
+                    b.Property<int>("AccountHeadId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AccountHeadId"));
+
+                    b.Property<string>("AccountHeadName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.HasKey("AccountHeadId");
+
+                    b.HasIndex("AccountHeadName")
+                        .IsUnique();
+
+                    b.ToTable("AccountHeads", (string)null);
+                });
+
             modelBuilder.Entity("MandaiSystem.Domain.Entities.AuditLog", b =>
                 {
                     b.Property<long>("AuditLogId")
@@ -122,6 +146,30 @@ namespace MandaiSystem.Infrastructure.Migrations
                     b.ToTable("Customers", (string)null);
                 });
 
+            modelBuilder.Entity("MandaiSystem.Domain.Entities.Department", b =>
+                {
+                    b.Property<int>("DepartmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DepartmentId"));
+
+                    b.Property<string>("DepartmentName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.HasKey("DepartmentId");
+
+                    b.HasIndex("DepartmentName")
+                        .IsUnique();
+
+                    b.ToTable("Departments", (string)null);
+                });
+
             modelBuilder.Entity("MandaiSystem.Domain.Entities.EducationType", b =>
                 {
                     b.Property<int>("EducationTypeId")
@@ -173,6 +221,63 @@ namespace MandaiSystem.Infrastructure.Migrations
                     b.HasIndex("UserId", "AssignedTo");
 
                     b.ToTable("EmployeeMarketAssignment", (string)null);
+                });
+
+            modelBuilder.Entity("MandaiSystem.Domain.Entities.FeriParvanaPermit", b =>
+                {
+                    b.Property<long>("PermitId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("PermitId"));
+
+                    b.Property<string>("BusinessType")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DateFrom")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("LicenseValidFrom");
+
+                    b.Property<DateTime>("DateTo")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("LicenseValidTo");
+
+                    b.Property<int?>("DepartmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LicenseType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("MarketId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PermitNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SectionReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("PermitId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("MarketId");
+
+                    b.ToTable("FeriParvanaPermits", (string)null);
                 });
 
             modelBuilder.Entity("MandaiSystem.Domain.Entities.GSTConfiguration", b =>
@@ -385,23 +490,8 @@ namespace MandaiSystem.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
-                    b.Property<string>("GatewayMetaJson")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GatewayOrderId")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("GatewayPaymentId")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
                     b.Property<string>("GatewayResponseJson")
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GatewaySignature")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
 
                     b.Property<DateTime>("InitiatedAt")
                         .HasColumnType("datetime2");
@@ -522,10 +612,17 @@ namespace MandaiSystem.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ReceiptId"));
 
+                    b.Property<int?>("AccountHeadId")
+                        .HasColumnType("int");
+
                     b.Property<string>("AmountInWords")
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("ApplicantAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<decimal>("BaseAmount")
                         .HasColumnType("decimal(12,2)");
@@ -545,27 +642,33 @@ namespace MandaiSystem.Infrastructure.Migrations
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("DepartmentId")
+                        .HasColumnType("int");
+
                     b.Property<int>("EmployeeUserId")
                         .HasColumnType("int");
+
+                    b.Property<long?>("FeriParvanaPermitId")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("FinancialYear")
                         .IsRequired()
                         .HasMaxLength(7)
                         .HasColumnType("nvarchar(7)");
 
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("IssueDate")
                         .HasColumnType("datetime2");
 
                     b.Property<int>("MarketId")
                         .HasColumnType("int");
-
-                    b.Property<string>("MarketNo")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("MarketType")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
 
                     b.Property<decimal>("ParvanaFeeAmount")
                         .HasColumnType("decimal(12,2)");
@@ -608,9 +711,15 @@ namespace MandaiSystem.Infrastructure.Migrations
 
                     b.HasKey("ReceiptId");
 
+                    b.HasIndex("AccountHeadId");
+
                     b.HasIndex("CreditNoteRefId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("FeriParvanaPermitId");
 
                     b.HasIndex("MarketId");
 
@@ -628,6 +737,37 @@ namespace MandaiSystem.Infrastructure.Migrations
                     b.HasIndex("IssueDate", "MarketId");
 
                     b.ToTable("Receipts", (string)null);
+                });
+
+            modelBuilder.Entity("MandaiSystem.Domain.Entities.ReceiptDetail", b =>
+                {
+                    b.Property<long>("ReceiptDetailId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ReceiptDetailId"));
+
+                    b.Property<int>("AccountHeadId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Particulars")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<long>("ReceiptId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ReceiptDetailId");
+
+                    b.HasIndex("AccountHeadId");
+
+                    b.HasIndex("ReceiptId");
+
+                    b.ToTable("ReceiptDetails", (string)null);
                 });
 
             modelBuilder.Entity("MandaiSystem.Domain.Entities.ReceiptSequence", b =>
@@ -663,6 +803,18 @@ namespace MandaiSystem.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ReceiptTypeId"));
+
+                    b.Property<int?>("FixedAccountHeadId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("FixedBaseAmount")
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal?>("FixedCGSTAmount")
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal?>("FixedSGSTAmount")
+                        .HasColumnType("decimal(12,2)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -821,6 +973,10 @@ namespace MandaiSystem.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -883,6 +1039,31 @@ namespace MandaiSystem.Infrastructure.Migrations
                     b.Navigation("Market");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MandaiSystem.Domain.Entities.FeriParvanaPermit", b =>
+                {
+                    b.HasOne("MandaiSystem.Domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MandaiSystem.Domain.Entities.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId");
+
+                    b.HasOne("MandaiSystem.Domain.Entities.Market", "Market")
+                        .WithMany()
+                        .HasForeignKey("MarketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Department");
+
+                    b.Navigation("Market");
                 });
 
             modelBuilder.Entity("MandaiSystem.Domain.Entities.GSTConfiguration", b =>
@@ -975,17 +1156,32 @@ namespace MandaiSystem.Infrastructure.Migrations
 
             modelBuilder.Entity("MandaiSystem.Domain.Entities.Receipt", b =>
                 {
+                    b.HasOne("MandaiSystem.Domain.Entities.AccountHead", "AccountHead")
+                        .WithMany()
+                        .HasForeignKey("AccountHeadId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MandaiSystem.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("MandaiSystem.Domain.Entities.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MandaiSystem.Domain.Entities.User", "Employee")
                         .WithMany()
                         .HasForeignKey("EmployeeUserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("MandaiSystem.Domain.Entities.FeriParvanaPermit", "FeriParvanaPermit")
+                        .WithMany()
+                        .HasForeignKey("FeriParvanaPermitId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("MandaiSystem.Domain.Entities.Market", "Market")
                         .WithMany()
@@ -1005,15 +1201,40 @@ namespace MandaiSystem.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.Navigation("AccountHead");
+
                     b.Navigation("Customer");
 
+                    b.Navigation("Department");
+
                     b.Navigation("Employee");
+
+                    b.Navigation("FeriParvanaPermit");
 
                     b.Navigation("Market");
 
                     b.Navigation("Property");
 
                     b.Navigation("ReceiptType");
+                });
+
+            modelBuilder.Entity("MandaiSystem.Domain.Entities.ReceiptDetail", b =>
+                {
+                    b.HasOne("MandaiSystem.Domain.Entities.AccountHead", "AccountHead")
+                        .WithMany()
+                        .HasForeignKey("AccountHeadId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MandaiSystem.Domain.Entities.Receipt", "Receipt")
+                        .WithMany("Details")
+                        .HasForeignKey("ReceiptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AccountHead");
+
+                    b.Navigation("Receipt");
                 });
 
             modelBuilder.Entity("MandaiSystem.Domain.Entities.RefreshToken", b =>
@@ -1062,6 +1283,8 @@ namespace MandaiSystem.Infrastructure.Migrations
 
             modelBuilder.Entity("MandaiSystem.Domain.Entities.Receipt", b =>
                 {
+                    b.Navigation("Details");
+
                     b.Navigation("Payment");
 
                     b.Navigation("SmsLogs");

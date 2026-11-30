@@ -10,7 +10,7 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
   {
     href: "/receipts/new",
-    label: "Pheri Parvana",
+    label: "Receipt",
     roles: ["SuperAdmin", "Admin", "Employee", "Market Officer"]
   },
   { href: "/receipts", label: "Receipts", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
@@ -27,10 +27,11 @@ const NAV = [
       { href: "/masters/admin-management?section=employees", label: "Employees", section: "employees" },
       { href: "/masters/admin-management?section=markets", label: "Markets", section: "markets" },
       { href: "/masters/admin-management?section=receiptTypes", label: "Receipt Types", section: "receiptTypes" },
+      { href: "/masters/admin-management?section=pheriParvanaAmount", label: "Pheri Parvana Amount", section: "pheriParvanaAmount" },
       { href: "/masters/admin-management?section=ota", label: "OTA", section: "ota" },
       { href: "/masters/admin-management?section=gale", label: "Gale", section: "gale" },
       { href: "/masters/admin-management?section=marketOfficers", label: "Market Officers", section: "marketOfficers" },
-      { href: "/masters/admin-management?section=pheriParvana", label: "Pheri Parvana", section: "pheriParvana" }
+      { href: "/masters/admin-management?section=pheriParvana", label: "Receipt", section: "pheriParvana" }
     ]
   },
   { href: "/masters/gst-configuration", label: "GST Configuration", roles: ["SuperAdmin"] }
@@ -64,7 +65,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [user?.userId, user?.role]);
 
   useEffect(() => {
-    setMasterOpen(pathname?.startsWith("/masters") ?? false);
+    setMasterOpen((pathname?.startsWith("/masters") ?? false) && pathname !== "/masters/gst-configuration");
     setMobileMenuOpen(false);
     if (pathname === "/masters/admin-management") {
       setMasterSection(new URLSearchParams(window.location.search).get("section") ?? "employees");
@@ -132,22 +133,41 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               const parentActive = pathname === item.href || isMasterSection;
               return (
                 <div key={item.href} className="space-y-1">
-                  <Link
-                    href={item.href}
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      setMasterOpen(true);
-                    }}
-                    className={`block border-l-2 px-5 py-2.5 text-sm transition-colors ${
-                      parentActive
-                        ? "border-civic-teal bg-white/5 text-white"
-                        : "border-transparent text-white/70 hover:bg-white/5 hover:text-white"
-                    }`}
+                  <div className={`flex items-center border-l-2 transition-colors ${
+                    parentActive
+                      ? "border-civic-teal bg-white/5 text-white"
+                      : "border-transparent text-white/70 hover:bg-white/5 hover:text-white"
+                  }`}>
+                    <Link
+                      href={item.href}
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setMasterOpen(true);
+                      }}
+                      className="min-w-0 flex-1 px-5 py-2.5 text-sm"
+                    >
+                      {item.label}
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label={masterOpen ? "Collapse Master Management menu" : "Expand Master Management menu"}
+                      aria-expanded={masterOpen}
+                      aria-controls="master-management-submenu"
+                      onClick={() => setMasterOpen((open) => !open)}
+                      className="mr-3 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    >
+                      <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                        <path d="M5 12h14" />
+                        <path d="M12 5v14" className={`origin-center transition-transform duration-300 ease-in-out ${masterOpen ? "scale-y-0" : "scale-y-100"}`} />
+                      </svg>
+                    </button>
+                  </div>
+                  <div
+                    id="master-management-submenu"
+                    aria-hidden={!masterOpen}
+                    className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${masterOpen ? "max-h-96 opacity-100" : "max-h-0 opacity-0"}`}
                   >
-                    {item.label}
-                  </Link>
-                  {(masterOpen || isMasterSection) && (
-                    <div className="space-y-1">
+                    <div className="space-y-1 py-0.5">
                       {item.children.map((child) => {
                         const activeChild = pathname === child.href || (
                           pathname === "/masters/admin-management" && masterSection === child.section
@@ -156,6 +176,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           <Link
                             key={child.href}
                             href={child.href}
+                            tabIndex={masterOpen ? 0 : -1}
                             onClick={() => {
                               setMobileMenuOpen(false);
                               if (child.section) {
@@ -174,7 +195,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         );
                       })}
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}

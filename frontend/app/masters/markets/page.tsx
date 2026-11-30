@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface Market {
   marketId: number;
@@ -16,6 +17,8 @@ interface Market {
 }
 
 export default function MarketsMasterPage() {
+  const { user } = useAuth();
+  const canDelete = user?.role === "SuperAdmin";
   const [markets, setMarkets] = useState<Market[]>([]);
   const [form, setForm] = useState({ marketCode: "", marketName: "", marketNameMr: "", address: "", ward: "" });
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -126,7 +129,7 @@ export default function MarketsMasterPage() {
                       setEditingId(m.marketId);
                       setForm({ marketCode: m.marketCode, marketName: m.marketName, marketNameMr: m.marketNameMr ?? "", address: m.address ?? "", ward: m.ward ?? "" });
                     }} />
-                    <ActionIconButton icon="delete" label={`Delete ${m.marketName}`} onClick={() => handleDelete(m.marketId)} />
+                    {canDelete && <ActionIconButton icon="delete" label={`Delete ${m.marketName}`} onClick={() => handleDelete(m.marketId)} />}
                     </div>
                   </td>
                 </tr>

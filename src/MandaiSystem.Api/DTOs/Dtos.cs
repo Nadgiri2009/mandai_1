@@ -7,6 +7,8 @@ namespace MandaiSystem.Api.DTOs
     public record UserUpsertRequest(string FullName, string MobileNumber, int RoleId, bool IsActive, string? Email = null);
     public record UserMarketAssignmentsRequest(int[] MarketIds);
     public record ReceiptTypeUpsertRequest(string TypeName, bool IsActive);
+    /// <summary>Fixed tax and base amounts for a Pheri Parvana receipt type.</summary>
+    public sealed record SetFixedReceiptAmountsRequest(decimal FixedBaseAmount, decimal FixedSGSTAmount, decimal FixedCGSTAmount);
     public record FeriParvanaUpsertRequest(
         string ApplicantFullName,
         string ApplicantMobileNumber,
