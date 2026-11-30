@@ -5,18 +5,17 @@ authentication (OTP), receipt generation with server-computed
 GST/Parvana calculation and race-condition-safe numbering, a live dashboard,
 customer/property records, master data CRUD, and audit reports.
 
-**No business data is hardcoded anywhere** — no dummy markets, no seeded GST
-rate, no default admin password, no fixture receipts. Every number a screen
-shows comes from a real query against tables you populate yourself. The one
-partial exception, and the one thing you should read before deploying, is
-below.
+Operational master data is not hardcoded: markets, users, and GST configuration
+come from the database, and there is no default admin password or fixture
+receipts. Pheri Parvana has a default fixed breakdown for an unconfigured
+receipt type; administrators can override it through Master Management.
 
 ## What's real vs. what's a stub
 
 | Area | Status |
 |---|---|
 | Auth (mobile OTP), JWT, RBAC | Fully implemented, backed by real DB tables |
-| Receipt creation, GST/Parvana calculation, amount-in-words, sequential numbering | Fully implemented — reads live `GSTConfiguration`/`RateCard` rows, generates numbers via a locked DB counter (no app-side max()+1 race condition) |
+| Receipt creation, GST/Parvana calculation, amount-in-words, sequential numbering | Fully implemented — reads live `GSTConfiguration`/`RateCard` rows, uses configurable Pheri Parvana fixed amounts, and generates numbers via a locked DB counter (no app-side max()+1 race condition) |
 | Void / Credit Note workflow | Fully implemented |
 | Dashboard, Reports (collection/GST/void summaries) | Fully implemented, computed live from `Receipts` |
 | Masters (Markets, Business/Education Types, GST Config, Rate Card, SMS Templates) | Fully implemented CRUD, all empty until you add real rows |
