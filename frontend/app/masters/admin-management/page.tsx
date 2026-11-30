@@ -186,14 +186,6 @@ export default function AdminManagementPage() {
     });
   }, [selectedPheriReceiptType?.receiptTypeId, selectedPheriReceiptType?.fixedBaseAmount, selectedPheriReceiptType?.fixedSGSTAmount, selectedPheriReceiptType?.fixedCGSTAmount]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    params.set("section", section);
-    const newUrl = `/masters/admin-management?${params.toString()}`;
-    window.history.replaceState(null, "", newUrl);
-  }, [section]);
-
   function loadMarkets(search = marketSearch) {
     const qs = new URLSearchParams({ includeInactive: "true", ...(search ? { search } : {}) });
     api.get<Market[]>(`/masters/markets?${qs.toString()}`).then(setMarkets).catch(() => {});
@@ -388,6 +380,7 @@ export default function AdminManagementPage() {
           <select className="input-field w-full" value={section} onChange={(e) => {
             const nextSection = e.target.value as ManagementSection;
             setSection(nextSection);
+            router.replace(`/masters/admin-management?section=${encodeURIComponent(nextSection)}`);
             window.dispatchEvent(new CustomEvent("mandai:master-section-change", { detail: nextSection }));
           }}>
             <option value="employees">Employees</option>

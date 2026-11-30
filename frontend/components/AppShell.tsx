@@ -67,9 +67,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMasterOpen((pathname?.startsWith("/masters") ?? false) && pathname !== "/masters/gst-configuration");
     setMobileMenuOpen(false);
+    const syncMasterSection = () => {
+      setMasterSection(new URLSearchParams(window.location.search).get("section") ?? "employees");
+    };
+    const handleMasterSectionChange = (event: Event) => {
+      const requestedSection = (event as CustomEvent<string>).detail;
+      if (requestedSection) setMasterSection(requestedSection);
+    };
     if (pathname === "/masters/admin-management") {
       setMasterSection(new URLSearchParams(window.location.search).get("section") ?? "employees");
     }
+    window.addEventListener("popstate", syncMasterSection);
+    window.addEventListener("mandai:master-section-change", handleMasterSectionChange);
+    return () => {
+      window.removeEventListener("popstate", syncMasterSection);
+      window.removeEventListener("mandai:master-section-change", handleMasterSectionChange);
+    };
   }, [pathname]);
 
   useEffect(() => {
