@@ -141,6 +141,16 @@ namespace MandaiSystem.Infrastructure.Services
                 return (false, "ACL_CONFIG_MISSING");
             }
 
+            if (appId.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase)
+                || userId.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase)
+                || password.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase)
+                || sender.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase)
+                || dltTemplateId.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogError("ACL SMS configuration still contains placeholders. Set real credentials and an approved DLT template ID.");
+                return (false, "ACL_CONFIG_PLACEHOLDER");
+            }
+
             var digits = new string((mobileNumber ?? string.Empty).Where(char.IsDigit).ToArray());
             if (digits.Length == 12 && digits.StartsWith("91")) digits = digits[2..];
             if (digits.Length != 10) return (false, "INVALID_MOBILE");

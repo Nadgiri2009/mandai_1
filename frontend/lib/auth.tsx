@@ -16,6 +16,7 @@ interface DecodedUser {
 
 interface AuthContextValue {
   user: DecodedUser | null;
+  isReady: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -52,11 +53,13 @@ function decodeToken(token: string): DecodedUser | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<DecodedUser | null>(null);
+  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
     const handleTokenUpdate = () => {
       const updatedToken = window.localStorage.getItem("accessToken");
       setUser(updatedToken ? decodeToken(updatedToken) : null);
+      setIsReady(true);
     };
 
     handleTokenUpdate();
@@ -65,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, isReady }}>{children}</AuthContext.Provider>
   );
 }
 

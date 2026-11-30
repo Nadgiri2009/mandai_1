@@ -106,10 +106,18 @@ app.UseExceptionHandler(errApp =>
     {
         var feature = context.Features.Get<IExceptionHandlerFeature>();
         var ex = feature?.Error;
-        app.Logger.LogError(ex, "Unhandled exception");
+        var traceId = context.TraceIdentifier;
+        app.Logger.LogError(ex, "Unhandled exception while processing request {TraceId}", traceId);
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;
         context.Response.ContentType = "application/json";
-        var payload = new { error = "server_error", message = ex?.Message };
+        var message = app.Environment.IsDevelopment()
+            ? ex?.Message ?? "An unexpected server error occurred."
+            : "An unexpected server error occurred. Check the API logs using the request ID.";
+        var payload = new
+        {
+            error = new { code = "SERVER_ERROR", message },
+            traceId
+        };
         await context.Response.WriteAsJsonAsync(payload);
     });
 });

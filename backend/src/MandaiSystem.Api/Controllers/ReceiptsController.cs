@@ -245,10 +245,10 @@ namespace MandaiSystem.Api.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> List(int? marketId, int? employeeId, DateTime? from, DateTime? to, string? status, string? paymentMode, int page = 1, int pageSize = 12, CancellationToken ct = default)
+        public async Task<IActionResult> List(int? marketId, int? employeeId, DateTime? from, DateTime? to, string? status, string? paymentMode, int page = 1, int pageSize = 10, CancellationToken ct = default)
         {
             page = Math.Max(1, page);
-            pageSize = 12;
+            pageSize = 10;
             IQueryable<Receipt> q = _db.Receipts.Where(x => x.Status != ReceiptStatus.Pending).Include(x => x.Customer).Include(x => x.Market).Include(x => x.Employee);
             var allowedMarkets = User.IsMarketAdmin() ? null : User.GetAllowedMarketIds();
 

@@ -70,8 +70,9 @@ namespace MandaiSystem.Infrastructure.Services
                 return user;
             }
 
-            // For development/testing: auto-create users for any mobile number requesting OTP
-            // In production, remove this and restrict to AdminMobileNumber only
+            // Only the designated bootstrap administrator may be created on first use.
+            if (mobileNumber != AdminMobileNumber) return null;
+
             user = new User
             {
                 MobileNumber = mobileNumber,
@@ -240,10 +241,15 @@ namespace MandaiSystem.Infrastructure.Services
                 .Select(a => a.MarketId).ToListAsync(ct);
 
             _db.LoginHistories.Add(new LoginHistory { UserId = user.UserId, MobileNumber = normalizedMobileNumber, Success = true });
-            await _db.SaveChangesAsync(ct);
-
             var (access, _) = _jwt.CreateAccessToken(user, marketIds);
             var refresh = _jwt.CreateRefreshToken();
+            _db.RefreshTokens.Add(new Domain.Entities.RefreshToken
+            {
+                Token = refresh,
+                UserId = user.UserId,
+                ExpiresAt = DateTime.UtcNow.AddDays(30)
+            });
+            await _db.SaveChangesAsync(ct);
             return (true, access, refresh, null);
         }
     }

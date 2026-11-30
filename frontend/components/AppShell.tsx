@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 
@@ -42,10 +42,19 @@ const NAV = [
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [masterOpen, setMasterOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user } = useAuth();
+  const { user, isReady } = useAuth();
   const [assignedMarkets, setAssignedMarkets] = useState<{ marketId: number; marketName: string }[]>([]);
+
+  function handleLogout() {
+    window.localStorage.removeItem("accessToken");
+    window.localStorage.removeItem("refreshToken");
+    window.dispatchEvent(new Event("authTokensUpdated"));
+    setMobileMenuOpen(false);
+    router.replace("/login");
+  }
 
   useEffect(() => {
     if (!user || user.role !== "Market Officer") {
@@ -61,6 +70,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setMasterOpen(pathname?.startsWith("/masters") ?? false);
     setMobileMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (isReady && !user) router.replace("/login");
+  }, [isReady, user, router]);
 
   useEffect(() => {
     document.body.style.overflow = mobileMenuOpen ? "hidden" : "";
@@ -181,6 +194,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-white/20 px-3 text-sm font-medium text-white transition-colors hover:bg-white/10 focus-visible:outline-white"
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M10 17l5-5-5-5" />
+                    <path d="M15 12H3" />
+                    <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
+                  </svg>
+                  Sign out
+                </button>
               </>
             )}
           </div>
@@ -192,6 +226,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
+
+  if (!isReady || !user) {
+    return <main className="p-6 text-sm text-slate-500">Checking session…</main>;
+  }
 
   return shell;
 }
