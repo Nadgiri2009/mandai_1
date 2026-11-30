@@ -72,6 +72,9 @@ export default function ReceiptPrintView({ receipt }: { receipt: FullReceipt }) 
     : receipt.receiptType.typeName.trim().toLowerCase() === "gale"
       ? "GALE No."
       : "Ota/Gale No.";
+  const isFeriReceipt = ["receipt", "pheri parvana", "feri parvana"].includes(receipt.receiptType.typeName.trim().toLowerCase());
+  const isOtaGaleReceipt = ["ota", "gale"].includes(receipt.receiptType.typeName.trim().toLowerCase());
+  const hasReceiptDetails = isFeriReceipt && (receipt.details?.length ?? 0) > 0;
 
   return (
     <div className="receipt-thermal-sheet border border-slate-800 bg-white" style={{ width: "100%", maxWidth: "380px", padding: "8px" }}>
@@ -109,18 +112,20 @@ export default function ReceiptPrintView({ receipt }: { receipt: FullReceipt }) 
         {receipt.feriParvanaPermit && <Line label="Valid To" value={new Date(receipt.feriParvanaPermit.dateTo).toLocaleDateString("en-IN")} />}
       </div>
 
-      {receipt.details && receipt.details.length > 0 && (
-        <table className="w-full text-[10px] border-t border-b border-slate-300 my-2">
-          <tbody>{receipt.details.map((detail, index) => <Row key={`${detail.particulars}-${index}`} label={detail.accountHead?.accountHeadName ? `${detail.accountHead.accountHeadName} - ${detail.particulars}` : detail.particulars} value={detail.amount} />)}</tbody>
-        </table>
-      )}
-
       <table className="w-full text-[10px] border-t border-b border-slate-300 my-2">
         <tbody>
-          <Row label="Base Amount" value={receipt.baseAmount} />
+          {hasReceiptDetails
+            ? receipt.details?.map((detail, index) => (
+                <Row
+                  key={`${detail.particulars}-${index}`}
+                  label={detail.accountHead?.accountHeadName ? `${detail.accountHead.accountHeadName} - ${detail.particulars}` : detail.particulars}
+                  value={detail.amount}
+                />
+              ))
+            : <Row label="Base Amount" value={receipt.baseAmount} />}
           <Row label="CGST" value={receipt.cgstAmount} />
           <Row label="SGST" value={receipt.sgstAmount} />
-          <Row label="Parvana Fee" value={receipt.parvanaFeeAmount} />
+          {receipt.parvanaFeeAmount > 0 && <Row label={isOtaGaleReceipt ? "Pheri Parvana Fee" : "Parvana Fee"} value={receipt.parvanaFeeAmount} />}
           <tr className="border-t border-slate-800 font-semibold">
             <td className="py-1">Total</td>
             <td className="py-1 text-right">Rs. {receipt.totalAmount.toFixed(2)}</td>

@@ -15,7 +15,7 @@ receipt type; administrators can override it through Master Management.
 | Area | Status |
 |---|---|
 | Auth (mobile OTP), JWT, RBAC | Fully implemented, backed by real DB tables |
-| Receipt creation, GST/Parvana calculation, amount-in-words, sequential numbering | Fully implemented — reads live `GSTConfiguration`/`RateCard` rows, uses configurable Pheri Parvana fixed amounts, and generates numbers via a locked DB counter (no app-side max()+1 race condition) |
+| Receipt creation, GST/Parvana calculation, amount-in-words, sequential numbering | Fully implemented — reads live `GSTConfiguration`/`RateCard` rows, uses configurable Pheri Parvana fixed amounts, adds the fixed ₹10 Pheri Parvana fee to OTA/Gale receipts, and generates numbers via a locked DB counter (no app-side max()+1 race condition) |
 | Void / Credit Note workflow | Fully implemented |
 | Dashboard, Reports (collection/GST/void summaries) | Fully implemented, computed live from `Receipts` |
 | Masters (Markets, Business/Education Types, GST Config, Rate Card, SMS Templates) | Fully implemented CRUD, all empty until you add real rows |

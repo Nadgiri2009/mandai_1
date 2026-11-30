@@ -42,6 +42,7 @@ export default function NewReceiptPage() {
   const [overrideReason, setOverrideReason] = useState("");
   const [suggestedAmount, setSuggestedAmount] = useState<number | null>(null);
   const [amountBreakdown, setAmountBreakdown] = useState<{ base: number; cgst: number; sgst: number; parvanaFee: number; total: number } | null>(null);
+  const [otaGaleParvanaFee, setOtaGaleParvanaFee] = useState<number | null>(null);
   const [amountBreakdownLoading, setAmountBreakdownLoading] = useState(false);
   const [paymentMode, setPaymentMode] = useState("Cash");
   const [applicantAddress, setApplicantAddress] = useState("");
@@ -67,6 +68,7 @@ export default function NewReceiptPage() {
   const isFeriReceipt = ["receipt", "pheri parvana", "feri parvana"].includes(selectedReceiptTypeKey);
   const isOtaReceipt = selectedReceiptTypeKey === "ota";
   const isGaleReceipt = selectedReceiptTypeKey === "gale";
+  const isOtaGaleReceipt = isOtaReceipt || isGaleReceipt;
   const propertyLabel = isOtaReceipt ? "OTA No." : isGaleReceipt ? "GALE No." : "Ota/Gale No.";
 
   useEffect(() => {
@@ -129,6 +131,7 @@ export default function NewReceiptPage() {
     if (!marketId || !receiptTypeId) {
       setSuggestedAmount(null);
       setAmountBreakdown(null);
+      setOtaGaleParvanaFee(null);
       setAmountBreakdownLoading(false);
       return;
     }
@@ -144,11 +147,13 @@ export default function NewReceiptPage() {
     api
       .get<{
         suggestedBaseAmount: number | null;
+        parvanaFeeAmount?: number;
         amountBreakdown?: { baseAmount: number; cgstAmount: number; sgstAmount: number; parvanaFeeAmount: number; totalAmount: number } | null;
       }>(`/receipts/suggest-base-amount?${qs.toString()}`)
       .then((r) => {
         if (!active) return;
         setSuggestedAmount(r.suggestedBaseAmount);
+        setOtaGaleParvanaFee(isOtaGaleReceipt ? r.parvanaFeeAmount ?? null : null);
         setAmountBreakdown(r.amountBreakdown ? {
           base: r.amountBreakdown.baseAmount,
           cgst: r.amountBreakdown.cgstAmount,
@@ -162,6 +167,7 @@ export default function NewReceiptPage() {
         if (!active) return;
         setSuggestedAmount(null);
         setAmountBreakdown(null);
+        setOtaGaleParvanaFee(null);
         setError(err instanceof ApiError ? err.message : "Could not load the receipt amount configuration.");
       })
       .finally(() => { if (active) setAmountBreakdownLoading(false); });
@@ -343,7 +349,7 @@ export default function NewReceiptPage() {
             <Row label="Base Amount" value={result.baseAmount} />
             <Row label="CGST" value={result.cgstAmount} />
             <Row label="SGST" value={result.sgstAmount} />
-            <Row label="Parvana Fee" value={result.parvanaFeeAmount} />
+            {result.parvanaFeeAmount > 0 && <Row label={isOtaGaleReceipt ? "Pheri Parvana Fee" : "Parvana Fee"} value={result.parvanaFeeAmount} />}
             <Row label="Total" value={result.totalAmount} bold />
           </dl>
           <p className="text-xs text-slate-500 mb-4">{result.amountInWords}</p>
@@ -483,12 +489,12 @@ export default function NewReceiptPage() {
 
         <div className="border-t pt-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+            {!isFeriReceipt && <div>
               <label className="label-field">
                 Base Amount {suggestedAmount != null && <span className="text-civic-teal">(rate card suggests ₹{suggestedAmount})</span>}
               </label>
               <input className="input-field bg-slate-100" type="number" value={baseAmount} onChange={(e) => setBaseAmount(e.target.value)} readOnly={isFeriReceipt} />
-            </div>
+            </div>}
             <div>
               <label className="label-field">Payment Mode</label>
               <select className="input-field" value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
@@ -498,22 +504,22 @@ export default function NewReceiptPage() {
               </select>
             </div>
           </div>
-          {isFeriReceipt && (
-            amountBreakdown ? (
-              <>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                  <div><label className="label-field">Base Amount</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.base.toFixed(2)}`} readOnly /></div>
-                  <div><label className="label-field">SGST</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.sgst.toFixed(2)}`} readOnly /></div>
-                  <div><label className="label-field">CGST</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.cgst.toFixed(2)}`} readOnly /></div>
-                  <div><label className="label-field">Parvana Fee</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.parvanaFee.toFixed(2)}`} readOnly /></div>
-                  <div><label className="label-field">Total Amount</label><input className="input-field bg-slate-100" value={`₹${amountBreakdown.total.toFixed(2)}`} readOnly /></div>
-                </div>
-                <p role="status" className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
-                  {formatRupees(amountBreakdown.base)} + {formatRupees(amountBreakdown.sgst)} SGST + {formatRupees(amountBreakdown.cgst)} CGST
-                  {amountBreakdown.parvanaFee > 0 && <> + {formatRupees(amountBreakdown.parvanaFee)} Parvana Fee</>}
-                  {" = "}{formatRupees(amountBreakdown.total)}
-                </p>
-              </>
+          {(isFeriReceipt || isOtaGaleReceipt) && (
+            isOtaGaleReceipt && !amountBreakdown && otaGaleParvanaFee !== null ? (
+              <p role="status" className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
+                Pheri Parvana Fee: {formatRupees(otaGaleParvanaFee)} (added once to the {isOtaReceipt ? "OTA" : "Gale"} receipt total)
+              </p>
+            ) : amountBreakdown ? (
+              <p role="status" className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
+                {isFeriReceipt ? (
+                  <>
+                    {formatRupees(amountBreakdown.base)} + {formatRupees(amountBreakdown.sgst)} SGST + {formatRupees(amountBreakdown.cgst)} CGST
+                    {" = "}{formatRupees(amountBreakdown.total)}
+                  </>
+                ) : (
+                  <>Pheri Parvana Fee: {formatRupees(amountBreakdown.parvanaFee)} (added once to the {isOtaReceipt ? "OTA" : "Gale"} receipt total)</>
+                )}
+              </p>
             ) : (
               <p className="text-xs text-slate-500">{amountBreakdownLoading ? "Loading the configured amount breakdown…" : "The server-calculated amount breakdown is unavailable. Check the receipt-type and GST configuration."}</p>
             )

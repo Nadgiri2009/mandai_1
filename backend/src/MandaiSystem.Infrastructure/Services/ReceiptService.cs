@@ -14,13 +14,14 @@ namespace MandaiSystem.Infrastructure.Services
         public decimal TotalAmount { get; set; }
     }
 
-    // Tax rates come from GSTConfiguration; Pheri Parvana uses its configured
-    // fixed amounts or the specified default tariff.
+    // Tax rates come from GSTConfiguration; Pheri Parvana uses fixed amounts,
+    // while OTA/Gale receipts add the fixed Parvana fee.
     public class ReceiptService
     {
         const decimal DefaultPheriBaseAmount = 4100m;
         const decimal DefaultPheriSgstAmount = 450m;
         const decimal DefaultPheriCgstAmount = 450m;
+        public const decimal OtaGaleParvanaFeeAmount = 10m;
 
         readonly AppDbContext _db;
         readonly IReceiptNumberGenerator _numberGen;
@@ -111,6 +112,33 @@ namespace MandaiSystem.Infrastructure.Services
                 };
             }
 
+            if (IsOtaGaleType(receiptType?.TypeName))
+            {
+                ReceiptCalculation calculation;
+                if (receiptType!.FixedBaseAmount is decimal otaGaleFixedBase
+                    && receiptType.FixedCGSTAmount is decimal otaGaleFixedCgst
+                    && receiptType.FixedSGSTAmount is decimal otaGaleFixedSgst)
+                {
+                    if (requestedBaseAmount != otaGaleFixedBase)
+                        throw new InvalidOperationException($"Base amount for {receiptType.TypeName} must be {otaGaleFixedBase:0.00}.");
+                    calculation = new ReceiptCalculation
+                    {
+                        BaseAmount = otaGaleFixedBase,
+                        CGSTAmount = otaGaleFixedCgst,
+                        SGSTAmount = otaGaleFixedSgst,
+                        TotalAmount = otaGaleFixedBase + otaGaleFixedCgst + otaGaleFixedSgst
+                    };
+                }
+                else
+                {
+                    calculation = await CalculateAsync(marketId, requestedBaseAmount, asOf, ct);
+                }
+
+                calculation.TotalAmount += OtaGaleParvanaFeeAmount - calculation.ParvanaFeeAmount;
+                calculation.ParvanaFeeAmount = OtaGaleParvanaFeeAmount;
+                return calculation;
+            }
+
             if (receiptType?.FixedBaseAmount is decimal fixedBase && receiptType.FixedCGSTAmount is decimal fixedCgst && receiptType.FixedSGSTAmount is decimal fixedSgst)
             {
                 if (requestedBaseAmount != fixedBase)
@@ -148,6 +176,12 @@ namespace MandaiSystem.Infrastructure.Services
             return string.Equals(normalizedName, "Receipt", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalizedName, "Pheri Parvana", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalizedName, "Feri Parvana", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool IsOtaGaleType(string? typeName)
+        {
+            return string.Equals(typeName?.Trim(), "OTA", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(typeName?.Trim(), "Gale", StringComparison.OrdinalIgnoreCase);
         }
 
         public async Task<(Receipt receipt, string? paymentUrl, string? paymentGateway, string? gatewayRef)> CreateReceiptAsync(
