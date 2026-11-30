@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 
 interface Market {
@@ -56,6 +57,20 @@ interface PropertyRow {
   closedAt?: string;
 }
 
+type ManagementSection = "employees" | "markets" | "receiptTypes" | "ota" | "gale" | "marketOfficers" | "pheriParvana";
+
+function isManagementSection(value: string | null): value is ManagementSection {
+  return value !== null && [
+    "employees",
+    "markets",
+    "receiptTypes",
+    "ota",
+    "gale",
+    "marketOfficers",
+    "pheriParvana"
+  ].some((section) => section === value);
+}
+
 function todayIso() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -102,18 +117,22 @@ export default function AdminManagementPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [section, setSection] = useState<"employees" | "markets" | "receiptTypes" | "ota" | "gale" | "marketOfficers" | "pheriParvana">("employees");
+  const [section, setSection] = useState<ManagementSection>("employees");
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    function syncSectionFromLocation() {
       const params = new URLSearchParams(window.location.search);
       const querySection = params.get("section");
-      if (querySection === "employees" || querySection === "markets" || querySection === "receiptTypes" || querySection === "ota" || querySection === "gale" || querySection === "marketOfficers" || querySection === "pheriParvana") {
-        setSection(querySection);
-      } else {
-        setSection("employees");
-      }
+      setSection(isManagementSection(querySection) ? querySection : "employees");
     }
+    function handleSectionChange(event: Event) {
+      const requestedSection = (event as CustomEvent<string>).detail;
+      if (isManagementSection(requestedSection)) setSection(requestedSection);
+    }
+
+    syncSectionFromLocation();
+    window.addEventListener("popstate", syncSectionFromLocation);
+    window.addEventListener("mandai:master-section-change", handleSectionChange);
 
     api.get<RoleOption[]>("/masters/user-roles").then(setRoles).catch(() => {});
     loadMarkets();
@@ -121,6 +140,10 @@ export default function AdminManagementPage() {
     loadReceiptTypes();
     loadProperties();
     loadPermits();
+    return () => {
+      window.removeEventListener("popstate", syncSectionFromLocation);
+      window.removeEventListener("mandai:master-section-change", handleSectionChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -313,7 +336,7 @@ export default function AdminManagementPage() {
       <section className="card p-5 mb-6">
         <div className="mobile-toolbar mb-4 sm:items-center sm:justify-between">
           <div><h2 className="text-lg font-display font-semibold">Market Officers</h2><p className="text-xs text-slate-500">Manage officer accounts, status, and market access.</p></div>
-          <div className="mobile-toolbar"><input className="input-field sm:w-64" placeholder="Search name or mobile" value={employeeSearch} onChange={(e) => setEmployeeSearch(e.target.value)} /><button className="btn-secondary" onClick={() => loadEmployees()}>Search</button></div>
+          <div className="flex items-center gap-2"><input className="input-field sm:w-64" placeholder="Search name or mobile" value={employeeSearch} onChange={(e) => setEmployeeSearch(e.target.value)} /><ActionIconButton icon="search" label="Search market officers" onClick={() => loadEmployees()} /></div>
         </div>
         <form onSubmit={handleEmployeeSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end mb-4">
           <div><label className="label-field">Full Name</label><input className="input-field" value={employeeForm.fullName} onChange={(e) => setEmployeeForm({ ...employeeForm, fullName: e.target.value })} required /></div>
@@ -323,16 +346,16 @@ export default function AdminManagementPage() {
           <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={employeeForm.isActive} onChange={(e) => setEmployeeForm({ ...employeeForm, isActive: e.target.checked })} />Active</label>
           <div className="md:col-span-4 flex gap-3"><button className="btn-primary" disabled={busy === "employee"}>{busy === "employee" ? "Saving..." : editingEmployeeId ? "Update Officer" : "Add Officer"}</button>{editingEmployeeId && <button type="button" className="btn-secondary" onClick={resetEmployeeForm}>Cancel</button>}</div>
         </form>
-        <div className="responsive-table"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-500 border-b"><th className="py-2 pr-4">Market</th><th className="py-2 pr-4">Name</th><th className="py-2 pr-4">Mobile</th><th className="py-2 pr-4">Email</th><th className="py-2 pr-4">Status</th><th className="py-2">Actions</th></tr></thead><tbody>
-          {employees.filter((e) => e.roleName === "Market Officer").map((employee) => <tr key={employee.userId} className="border-b last:border-0"><td className="py-2 pr-4">{employee.marketIds?.map((id) => markets.find((market) => market.marketId === id)?.marketName).filter(Boolean).join(", ") || "Not assigned"}</td><td className="py-2 pr-4">{employee.fullName}</td><td className="py-2 pr-4 font-mono text-xs">{employee.mobileNumber}</td><td className="py-2 pr-4">{employee.email || "-"}</td><td className="py-2 pr-4">{employee.isActive ? "Active" : "Inactive"}</td><td className="py-2 flex gap-4"><button className="text-civic-teal hover:underline" onClick={() => { setEditingEmployeeId(employee.userId); setEmployeeForm({ fullName: employee.fullName, mobileNumber: employee.mobileNumber, email: employee.email ?? "", roleId: String(employee.roleId), isActive: employee.isActive }); }}>Edit</button><button className="text-civic-rose hover:underline" onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this officer?")}>Delete</button></td></tr>)}
-          {employees.filter((e) => e.roleName === "Market Officer").length === 0 && <tr><td colSpan={4} className="py-6 text-center text-xs text-slate-400">No market officers found.</td></tr>}
+        <div className="responsive-table"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-500 border-b"><th className="py-2 pr-4">S.No.</th><th className="py-2 pr-4">Market</th><th className="py-2 pr-4">Name</th><th className="py-2 pr-4">Mobile</th><th className="py-2 pr-4">Email</th><th className="py-2 pr-4">Status</th><th className="py-2">Actions</th></tr></thead><tbody>
+          {employees.filter((e) => e.roleName === "Market Officer").map((employee, index) => <tr key={employee.userId} className="border-b last:border-0"><td className="py-2 pr-4">{index + 1}</td><td className="py-2 pr-4">{employee.marketIds?.map((id) => markets.find((market) => market.marketId === id)?.marketName).filter(Boolean).join(", ") || "Not assigned"}</td><td className="py-2 pr-4">{employee.fullName}</td><td className="py-2 pr-4 font-mono text-xs">{employee.mobileNumber}</td><td className="py-2 pr-4">{employee.email || "-"}</td><td className="py-2 pr-4">{employee.isActive ? "Active" : "Inactive"}</td><td className="py-2"><div className="flex items-center gap-1"><ActionIconButton icon="edit" label={`Edit ${employee.fullName}`} onClick={() => { setEditingEmployeeId(employee.userId); setEmployeeForm({ fullName: employee.fullName, mobileNumber: employee.mobileNumber, email: employee.email ?? "", roleId: String(employee.roleId), isActive: employee.isActive }); }} /><ActionIconButton icon="delete" label={`Delete ${employee.fullName}`} onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this officer?")} /></div></td></tr>)}
+          {employees.filter((e) => e.roleName === "Market Officer").length === 0 && <tr><td colSpan={7} className="py-6 text-center text-xs text-slate-400">No market officers found.</td></tr>}
         </tbody></table></div>
       </section>
       )}
 
       {section === "pheriParvana" && (
       <section className="card p-5 mb-6">
-        <div className="mobile-toolbar mb-4 sm:items-center sm:justify-between"><div><h2 className="text-lg font-display font-semibold">Pheri Parvana</h2><p className="text-xs text-slate-500">Manage applicant details used for Pheri Parvana receipts.</p></div><div className="mobile-toolbar"><input className="input-field sm:w-56" placeholder="Search applicant, mobile, business" value={permitSearch} onChange={(e) => setPermitSearch(e.target.value)} /><button className="btn-secondary" onClick={() => loadPermits()}>Search</button></div></div>
+        <div className="mobile-toolbar mb-4 sm:items-center sm:justify-between"><div><h2 className="text-lg font-display font-semibold">Pheri Parvana</h2><p className="text-xs text-slate-500">Manage applicant details used for Pheri Parvana receipts.</p></div><div className="flex items-center gap-2"><input className="input-field sm:w-56" placeholder="Search applicant, mobile, business" value={permitSearch} onChange={(e) => setPermitSearch(e.target.value)} /><ActionIconButton icon="search" label="Search Pheri Parvana records" onClick={() => loadPermits()} /></div></div>
         <form onSubmit={handlePermitSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end mb-5">
           <div><label className="label-field">Applicant Name</label><input className="input-field" value={permitForm.applicantFullName} onChange={(e) => setPermitForm({ ...permitForm, applicantFullName: e.target.value })} required /></div>
           <div><label className="label-field">Applicant Mobile</label><input className="input-field" maxLength={10} value={permitForm.applicantMobileNumber} onChange={(e) => setPermitForm({ ...permitForm, applicantMobileNumber: e.target.value.replace(/\D/g, "") })} required /></div>
@@ -343,9 +366,9 @@ export default function AdminManagementPage() {
           <div><label className="label-field">Valid To</label><input className="input-field bg-slate-100" type="date" value={addYear(permitForm.dateFrom)} readOnly /></div>
           <div className="md:col-span-4 flex gap-3"><button className="btn-primary" disabled={busy === "permit"}>{busy === "permit" ? "Saving..." : editingPermitId ? "Update Permit" : "Add Permit"}</button>{editingPermitId && <button type="button" className="btn-secondary" onClick={resetPermitForm}>Cancel</button>}</div>
         </form>
-        <div className="responsive-table"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-500 border-b"><th className="py-2 pr-4">Receipt No.</th><th className="py-2 pr-4">Applicant</th><th className="py-2 pr-4">Market</th><th className="py-2 pr-4">Business Type</th><th className="py-2 pr-4">Validity</th><th className="py-2">Actions</th></tr></thead><tbody>
-          {permits.map((permit) => <tr key={permit.permitId} className="border-b last:border-0"><td className="py-2 pr-4 font-mono text-xs">{permit.receiptNumber ?? "Not issued"}</td><td className="py-2 pr-4">{permit.customer.fullName}<br /><span className="text-xs text-slate-500">{permit.customer.mobileNumber}</span></td><td className="py-2 pr-4">{permit.market.marketName}</td><td className="py-2 pr-4">{permit.businessType}</td><td className="py-2 pr-4 text-xs">{new Date(permit.dateFrom).toLocaleDateString("en-IN")} - {new Date(permit.dateTo).toLocaleDateString("en-IN")}</td><td className="py-2 flex gap-4"><button className="text-civic-teal hover:underline" onClick={() => { setEditingPermitId(permit.permitId); setPermitForm({ applicantFullName: permit.customer.fullName, applicantMobileNumber: permit.customer.mobileNumber, applicantAddress: "", marketId: String(permit.marketId), businessType: permit.businessType, dateFrom: permit.dateFrom.slice(0, 10) }); }}>Edit</button><button className="text-civic-rose hover:underline" onClick={() => handleDelete(`/masters/feri-parvana/records/${permit.permitId}`, () => loadPermits(), "Delete this record?")}>Delete</button></td></tr>)}
-          {permits.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-xs text-slate-400">No Pheri Parvana records found.</td></tr>}
+        <div className="responsive-table"><table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase text-slate-500 border-b"><th className="py-2 pr-4">S.No.</th><th className="py-2 pr-4">Receipt No.</th><th className="py-2 pr-4">Applicant</th><th className="py-2 pr-4">Market</th><th className="py-2 pr-4">Business Type</th><th className="py-2 pr-4">Validity</th><th className="py-2">Actions</th></tr></thead><tbody>
+          {permits.map((permit, index) => <tr key={permit.permitId} className="border-b last:border-0"><td className="py-2 pr-4">{index + 1}</td><td className="py-2 pr-4 font-mono text-xs">{permit.receiptNumber ?? "Not issued"}</td><td className="py-2 pr-4">{permit.customer.fullName}<br /><span className="text-xs text-slate-500">{permit.customer.mobileNumber}</span></td><td className="py-2 pr-4">{permit.market.marketName}</td><td className="py-2 pr-4">{permit.businessType}</td><td className="py-2 pr-4 text-xs">{new Date(permit.dateFrom).toLocaleDateString("en-IN")} - {new Date(permit.dateTo).toLocaleDateString("en-IN")}</td><td className="py-2"><div className="flex items-center gap-1"><ActionIconButton icon="edit" label={`Edit ${permit.customer.fullName}`} onClick={() => { setEditingPermitId(permit.permitId); setPermitForm({ applicantFullName: permit.customer.fullName, applicantMobileNumber: permit.customer.mobileNumber, applicantAddress: "", marketId: String(permit.marketId), businessType: permit.businessType, dateFrom: permit.dateFrom.slice(0, 10) }); }} /><ActionIconButton icon="delete" label={`Delete ${permit.customer.fullName}`} onClick={() => handleDelete(`/masters/feri-parvana/records/${permit.permitId}`, () => loadPermits(), "Delete this record?")} /></div></td></tr>)}
+          {permits.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-xs text-slate-400">No Pheri Parvana records found.</td></tr>}
         </tbody></table></div>
       </section>
       )}
@@ -357,9 +380,9 @@ export default function AdminManagementPage() {
             <h2 className="text-lg font-display font-semibold">Employees</h2>
             <p className="text-xs text-slate-500">Manage employee and auditor user records. The reserved admin account is excluded from editing here.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input className="input-field sm:w-64" placeholder="Search name, mobile, role" value={employeeSearch} onChange={(e) => setEmployeeSearch(e.target.value)} />
-            <button className="btn-secondary" onClick={() => loadEmployees()}>Search</button>
+            <ActionIconButton icon="search" label="Search employees" onClick={() => loadEmployees()} />
           </div>
         </div>
         <form onSubmit={handleEmployeeSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end mb-4">
@@ -387,9 +410,11 @@ export default function AdminManagementPage() {
             {editingEmployeeId && <button type="button" className="btn-secondary" onClick={resetEmployeeForm}>Cancel</button>}
           </div>
         </form>
+        <div className="responsive-table">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
+              <th className="py-2 pr-4">S.No.</th>
               <th className="py-2 pr-4">Name</th>
               <th className="py-2 pr-4">Mobile</th>
               <th className="py-2 pr-4">Role</th>
@@ -398,29 +423,31 @@ export default function AdminManagementPage() {
             </tr>
           </thead>
           <tbody>
-            {employees.map((employee) => (
+            {employees.map((employee, index) => (
               <tr key={employee.userId} className="border-b last:border-0">
+                <td className="py-2 pr-4">{index + 1}</td>
                 <td className="py-2 pr-4">{employee.fullName}</td>
                 <td className="py-2 pr-4 font-mono text-xs">{employee.mobileNumber}</td>
                 <td className="py-2 pr-4">{employee.roleName}</td>
                 <td className="py-2 pr-4">{employee.isActive ? "Yes" : "No"}</td>
-                <td className="py-2 flex items-center gap-4">
+                <td className="py-2">
                   {(employee.roleName === "Admin" || employee.roleName === "SuperAdmin") ? (
                     <span className="text-xs text-slate-400">Reserved</span>
                   ) : (
-                    <>
-                      <button className="text-civic-teal hover:underline" onClick={() => {
+                    <div className="flex items-center gap-1">
+                      <ActionIconButton icon="edit" label={`Edit ${employee.fullName}`} onClick={() => {
                         setEditingEmployeeId(employee.userId);
                         setEmployeeForm({ fullName: employee.fullName, mobileNumber: employee.mobileNumber, email: employee.email ?? "", roleId: String(employee.roleId), isActive: employee.isActive });
-                      }}>Edit</button>
-                      <button className="text-civic-rose hover:underline" onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this user?")}>Delete</button>
-                    </>
+                      }} />
+                      <ActionIconButton icon="delete" label={`Delete ${employee.fullName}`} onClick={() => handleDelete(`/masters/employees/${employee.userId}`, () => loadEmployees(), "Delete this user?")} />
+                    </div>
                   )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
       </section>
       )}
 
@@ -431,9 +458,9 @@ export default function AdminManagementPage() {
             <h2 className="text-lg font-display font-semibold">Markets</h2>
             <p className="text-xs text-slate-500">Add, edit, search, and remove market master records.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input className="input-field sm:w-64" placeholder="Search code, name, ward" value={marketSearch} onChange={(e) => setMarketSearch(e.target.value)} />
-            <button className="btn-secondary" onClick={() => loadMarkets()}>Search</button>
+            <ActionIconButton icon="search" label="Search markets" onClick={() => loadMarkets()} />
           </div>
         </div>
         <form onSubmit={handleMarketSubmit} className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end mb-4">
@@ -466,9 +493,11 @@ export default function AdminManagementPage() {
             {editingMarketId && <button type="button" className="btn-secondary" onClick={resetMarketForm}>Cancel</button>}
           </div>
         </form>
+        <div className="responsive-table">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
+              <th className="py-2 pr-4">S.No.</th>
               <th className="py-2 pr-4">Code</th>
               <th className="py-2 pr-4">Name</th>
               <th className="py-2 pr-4">Ward</th>
@@ -477,23 +506,27 @@ export default function AdminManagementPage() {
             </tr>
           </thead>
           <tbody>
-            {markets.map((market) => (
+            {markets.map((market, index) => (
               <tr key={market.marketId} className="border-b last:border-0">
+                <td className="py-2 pr-4">{index + 1}</td>
                 <td className="py-2 pr-4 font-mono text-xs">{market.marketCode}</td>
                 <td className="py-2 pr-4">{market.marketName}</td>
                 <td className="py-2 pr-4">{market.ward}</td>
                 <td className="py-2 pr-4">{market.isActive ? "Yes" : "No"}</td>
-                <td className="py-2 flex items-center gap-4">
-                  <button className="text-civic-teal hover:underline" onClick={() => {
+                <td className="py-2">
+                  <div className="flex items-center gap-1">
+                  <ActionIconButton icon="edit" label={`Edit ${market.marketName}`} onClick={() => {
                     setEditingMarketId(market.marketId);
                     setMarketForm({ marketCode: market.marketCode, marketName: market.marketName, marketNameMr: market.marketNameMr ?? "", address: market.address ?? "", ward: market.ward ?? "", isActive: market.isActive });
-                  }}>Edit</button>
-                  <button className="text-civic-rose hover:underline" onClick={() => handleDelete(`/masters/markets/${market.marketId}`, () => loadMarkets(), "Delete this market?")}>Delete</button>
+                  }} />
+                  <ActionIconButton icon="delete" label={`Delete ${market.marketName}`} onClick={() => handleDelete(`/masters/markets/${market.marketId}`, () => loadMarkets(), "Delete this market?")} />
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
       </section>
       )}
 
@@ -504,9 +537,9 @@ export default function AdminManagementPage() {
             <h2 className="text-lg font-display font-semibold">Receipt Types</h2>
             <p className="text-xs text-slate-500">This list drives the receipt-type dropdown used during receipt creation.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input className="input-field sm:w-64" placeholder="Search receipt type" value={receiptTypeSearch} onChange={(e) => setReceiptTypeSearch(e.target.value)} />
-            <button className="btn-secondary" onClick={() => loadReceiptTypes()}>Search</button>
+            <ActionIconButton icon="search" label="Search receipt types" onClick={() => loadReceiptTypes()} />
           </div>
         </div>
         <form onSubmit={handleReceiptTypeSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end mb-4">
@@ -523,43 +556,49 @@ export default function AdminManagementPage() {
             {editingReceiptTypeId && <button type="button" className="btn-secondary" onClick={resetReceiptTypeForm}>Cancel</button>}
           </div>
         </form>
+        <div className="responsive-table">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
+              <th className="py-2 pr-4">S.No.</th>
               <th className="py-2 pr-4">Type</th>
               <th className="py-2 pr-4">Active</th>
               <th className="py-2">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {receiptTypes.map((receiptType) => (
+            {receiptTypes.map((receiptType, index) => (
               <tr key={receiptType.receiptTypeId} className="border-b last:border-0">
+                <td className="py-2 pr-4">{index + 1}</td>
                 <td className="py-2 pr-4">{receiptType.typeName}</td>
                 <td className="py-2 pr-4">{receiptType.isActive ? "Yes" : "No"}</td>
-                <td className="py-2 flex items-center gap-4">
-                  <button className="text-civic-teal hover:underline" onClick={() => {
+                <td className="py-2">
+                  <div className="flex items-center gap-1">
+                  <ActionIconButton icon="edit" label={`Edit ${receiptType.typeName}`} onClick={() => {
                     setEditingReceiptTypeId(receiptType.receiptTypeId);
                     setReceiptTypeForm({ typeName: receiptType.typeName, isActive: receiptType.isActive });
-                  }}>Edit</button>
-                  <button className="text-civic-rose hover:underline" onClick={() => handleDelete(`/masters/receipt-types/${receiptType.receiptTypeId}`, () => loadReceiptTypes(), "Delete this receipt type?")}>Delete</button>
+                  }} />
+                  <ActionIconButton icon="delete" label={`Delete ${receiptType.typeName}`} onClick={() => handleDelete(`/masters/receipt-types/${receiptType.receiptTypeId}`, () => loadReceiptTypes(), "Delete this receipt type?")} />
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
       </section>
       )}
 
       {(section === "ota" || section === "gale") && (
       <section className="card p-5">
-        <div className="flex items-center justify-between gap-4 mb-4">
+        <div className="mobile-toolbar mb-4 sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-display font-semibold">{section === "ota" ? "OTA Records" : "Gale Records"}</h2>
             <p className="text-xs text-slate-500">Manage the live customer + {section === "ota" ? "OTA" : "Gale"} master records used by receipt creation and history screens.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input className="input-field sm:w-64" placeholder={`Search ${section === "ota" ? "OTA" : "Gale"}, customer, market, email`} value={propertySearch} onChange={(e) => setPropertySearch(e.target.value)} />
-            <button className="btn-secondary" onClick={() => loadProperties()}>Search</button>
+            <ActionIconButton icon="search" label={`Search ${section === "ota" ? "OTA" : "Gale"} records`} onClick={() => loadProperties()} />
           </div>
         </div>
         <form onSubmit={handlePropertySubmit} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end mb-4">
@@ -599,9 +638,11 @@ export default function AdminManagementPage() {
             {editingPropertyId && <button type="button" className="btn-secondary" onClick={resetPropertyForm}>Cancel</button>}
           </div>
         </form>
+        <div className="responsive-table">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
+              <th className="py-2 pr-4">S.No.</th>
               <th className="py-2 pr-4">OTA/Gale</th>
               <th className="py-2 pr-4">Customer</th>
               <th className="py-2 pr-4">Mobile</th>
@@ -613,8 +654,9 @@ export default function AdminManagementPage() {
             </tr>
           </thead>
           <tbody>
-            {properties.map((property) => (
+            {properties.map((property, index) => (
               <tr key={property.propertyId} className="border-b last:border-0">
+                <td className="py-2 pr-4">{index + 1}</td>
                 <td className="py-2 pr-4">{property.otaGaleNo}</td>
                 <td className="py-2 pr-4">{property.customerFullName}</td>
                 <td className="py-2 pr-4 font-mono text-xs">{property.customerMobileNumber}</td>
@@ -622,8 +664,9 @@ export default function AdminManagementPage() {
                 <td className="py-2 pr-4">{property.marketName}</td>
                 <td className="py-2 pr-4">{property.unitSevakar ?? "-"}</td>
                 <td className="py-2 pr-4">{property.closedAt ? new Date(property.closedAt).toLocaleDateString("en-IN") : "Open"}</td>
-                <td className="py-2 flex items-center gap-4">
-                  <button className="text-civic-teal hover:underline" onClick={() => {
+                <td className="py-2">
+                  <div className="flex items-center gap-1">
+                  <ActionIconButton icon="edit" label={`Edit ${property.otaGaleNo}`} onClick={() => {
                     setEditingPropertyId(property.propertyId);
                     setPropertyForm({
                       customerFullName: property.customerFullName,
@@ -634,13 +677,15 @@ export default function AdminManagementPage() {
                       unitSevakar: property.unitSevakar != null ? String(property.unitSevakar) : "",
                       closedAt: property.closedAt ? property.closedAt.slice(0, 10) : ""
                     });
-                  }}>Edit</button>
-                  <button className="text-civic-rose hover:underline" onClick={() => handleDelete(`/masters/properties/${property.propertyId}`, () => loadProperties(), "Delete this OTA/Gale record?")}>Delete</button>
+                  }} />
+                  <ActionIconButton icon="delete" label={`Delete ${property.otaGaleNo}`} onClick={() => handleDelete(`/masters/properties/${property.propertyId}`, () => loadProperties(), "Delete this OTA/Gale record?")} />
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
       </section>
       )}
     </AppShell>

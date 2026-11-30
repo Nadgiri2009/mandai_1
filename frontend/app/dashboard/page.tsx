@@ -50,7 +50,7 @@ export default function DashboardPage() {
 
       {data && (
         <>
-          <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
+          <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <Kpi label="Today's Collection" value={money(data.todaysCollection)} tone="teal" />
             <Kpi label="Monthly Collection" value={money(data.monthlyCollection)} tone="blue" />
             <Kpi label="Cash Collection" value={money(data.cashCollection)} tone="green" />
@@ -86,7 +86,9 @@ export default function DashboardPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-slate-500">
+                    <th className="py-2 pr-4">S.No.</th>
                     <th className="py-2 pr-4">Receipt No.</th>
+                    <th className="py-2 pr-4">Date</th>
                     <th className="py-2 pr-4">Customer</th>
                     <th className="py-2 pr-4">Market</th>
                     <th className="py-2 pr-4">Amount</th>
@@ -95,9 +97,11 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.recentTransactions.map((t) => (
+                  {data.recentTransactions.map((t, index) => (
                     <tr key={t.receiptNumber} className="border-b last:border-0">
+                      <td className="py-2 pr-4">{index + 1}</td>
                       <td className="py-2 pr-4 font-mono text-xs">{t.receiptNumber}</td>
+                      <td className="py-2 pr-4">{new Date(t.issueDate).toLocaleDateString("en-IN")}</td>
                       <td className="py-2 pr-4">{t.customerName}</td>
                       <td className="py-2 pr-4">{t.marketName}</td>
                       <td className="py-2 pr-4">{money(t.amount)}</td>
@@ -108,7 +112,7 @@ export default function DashboardPage() {
                     </tr>
                   ))}
                   {data.recentTransactions.length === 0 && (
-                    <tr><td colSpan={6} className="py-4 text-center text-xs text-slate-400">No transactions yet.</td></tr>
+                    <tr><td colSpan={8} className="py-4 text-center text-xs text-slate-400">No transactions yet.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -130,9 +134,9 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone: "teal
     amber: "border-l-civic-amber bg-civic-amber/5"
   };
   return (
-    <div className={`card border-l-4 p-4 ${toneStyles[tone]}`}>
+    <div className={`card border-l-4 p-3 sm:p-4 ${toneStyles[tone]}`}>
       <p className="kpi-label">{label}</p>
-      <p className="kpi-value">{value}</p>
+      <p className="kpi-value text-lg sm:text-xl">{value}</p>
     </div>
   );
 }

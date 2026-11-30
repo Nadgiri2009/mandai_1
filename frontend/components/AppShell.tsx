@@ -11,11 +11,7 @@ const NAV = [
   {
     href: "/receipts/new",
     label: "Pheri Parvana",
-    roles: ["SuperAdmin", "Admin", "Employee", "Market Officer"],
-    children: [
-      { href: "/receipts/new", label: "Receipt Creation" },
-      { href: "/receipts", label: "Receipt History" }
-    ]
+    roles: ["SuperAdmin", "Admin", "Employee", "Market Officer"]
   },
   { href: "/receipts", label: "Receipts", roles: ["SuperAdmin", "Admin", "Employee", "Market Officer", "Auditor"] },
   { href: "/audit-logs", label: "Audit Logs", roles: ["SuperAdmin", "Admin", "Market Officer"] },
@@ -28,11 +24,11 @@ const NAV = [
     label: "Master Management",
     roles: ["SuperAdmin", "Admin"],
     children: [
-      { href: "/masters/employees", label: "Employees", section: "employees" },
-      { href: "/masters/markets", label: "Markets", section: "markets" },
-      { href: "/masters/receipt-types", label: "Receipt Types", section: "receiptTypes" },
-      { href: "/masters/ota", label: "OTA", section: "ota" },
-      { href: "/masters/gale", label: "Gale", section: "gale" },
+      { href: "/masters/admin-management?section=employees", label: "Employees", section: "employees" },
+      { href: "/masters/admin-management?section=markets", label: "Markets", section: "markets" },
+      { href: "/masters/admin-management?section=receiptTypes", label: "Receipt Types", section: "receiptTypes" },
+      { href: "/masters/admin-management?section=ota", label: "OTA", section: "ota" },
+      { href: "/masters/admin-management?section=gale", label: "Gale", section: "gale" },
       { href: "/masters/admin-management?section=marketOfficers", label: "Market Officers", section: "marketOfficers" },
       { href: "/masters/admin-management?section=pheriParvana", label: "Pheri Parvana", section: "pheriParvana" }
     ]
@@ -44,6 +40,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [masterOpen, setMasterOpen] = useState(false);
+  const [masterSection, setMasterSection] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, isReady } = useAuth();
   const [assignedMarkets, setAssignedMarkets] = useState<{ marketId: number; marketName: string }[]>([]);
@@ -69,6 +66,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMasterOpen(pathname?.startsWith("/masters") ?? false);
     setMobileMenuOpen(false);
+    if (pathname === "/masters/admin-management") {
+      setMasterSection(new URLSearchParams(window.location.search).get("section") ?? "employees");
+    }
   }, [pathname]);
 
   useEffect(() => {
@@ -103,7 +103,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           />
         )}
 
-        <aside className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-civic-navy text-white transition-transform duration-200 md:static md:w-60 md:translate-x-0 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <aside className={`brand-gradient fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col text-white transition-transform duration-200 md:static md:w-60 md:translate-x-0 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
           <div className="border-b border-white/10 px-5 py-5">
             <p className="font-display text-sm font-semibold tracking-wide">MANDAI SYSTEM</p>
             <p className="mt-0.5 text-[11px] text-white/60">Receipt &amp; Audit Management</p>
@@ -129,42 +129,40 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               }
 
               const isMasterSection = pathname?.startsWith("/masters/") && pathname !== "/masters/gst-configuration";
-              const isReceiptSection = item.href === "/receipts/new" && (pathname === "/receipts/new" || pathname === "/receipts");
-              const parentActive = pathname === item.href || isMasterSection || isReceiptSection;
+              const parentActive = pathname === item.href || isMasterSection;
               return (
                 <div key={item.href} className="space-y-1">
-                  <div className="flex items-center justify-between border-l-2 px-5 py-2.5 transition-colors">
-                    <Link
-                      href={item.href}
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        setMasterOpen(true);
-                      }}
-                      className={`text-sm transition-colors ${
-                        parentActive
-                          ? "border-civic-teal bg-white/5 text-white"
-                          : "text-white/70 hover:bg-white/5 hover:text-white"
-                      }`}
-                    >
-                      {item.label}
-                    </Link>
-                    <button
-                      type="button"
-                      className="text-white/70 hover:text-white"
-                      onClick={() => setMasterOpen((open) => !open)}
-                    >
-                      {masterOpen ? "▾" : "▸"}
-                    </button>
-                  </div>
+                  <Link
+                    href={item.href}
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setMasterOpen(true);
+                    }}
+                    className={`block border-l-2 px-5 py-2.5 text-sm transition-colors ${
+                      parentActive
+                        ? "border-civic-teal bg-white/5 text-white"
+                        : "border-transparent text-white/70 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
                   {(masterOpen || isMasterSection) && (
                     <div className="space-y-1">
                       {item.children.map((child) => {
-                        const activeChild = pathname === child.href;
+                        const activeChild = pathname === child.href || (
+                          pathname === "/masters/admin-management" && masterSection === child.section
+                        );
                         return (
                           <Link
                             key={child.href}
                             href={child.href}
-                            onClick={() => setMobileMenuOpen(false)}
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              if (child.section) {
+                                setMasterSection(child.section);
+                                window.dispatchEvent(new CustomEvent("mandai:master-section-change", { detail: child.section }));
+                              }
+                            }}
                             className={`block border-l-2 px-8 py-2 text-sm transition-colors ${
                               activeChild
                                 ? "border-civic-teal bg-white/5 text-white"

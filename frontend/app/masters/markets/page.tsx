@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 
 interface Market {
@@ -103,6 +104,7 @@ export default function MarketsMasterPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase text-slate-500">
+                <th className="py-2 pr-4">S.No.</th>
                 <th className="py-2 pr-4">Code</th>
                 <th className="py-2 pr-4">Name</th>
                 <th className="py-2 pr-4">Ward</th>
@@ -111,26 +113,25 @@ export default function MarketsMasterPage() {
               </tr>
             </thead>
             <tbody>
-              {markets.map((m) => (
+              {markets.map((m, index) => (
                 <tr key={m.marketId} className="border-b last:border-0">
+                  <td className="py-2 pr-4">{index + 1}</td>
                   <td className="py-2 pr-4 font-mono text-xs">{m.marketCode}</td>
                   <td className="py-2 pr-4">{m.marketName}</td>
                   <td className="py-2 pr-4">{m.ward}</td>
                   <td className="py-2 pr-4">{m.isActive ? "Yes" : "No"}</td>
-                  <td className="py-2 flex gap-3">
-                    <button className="text-civic-teal hover:underline" onClick={() => {
+                  <td className="py-2">
+                    <div className="flex items-center gap-1">
+                    <ActionIconButton icon="edit" label={`Edit ${m.marketName}`} onClick={() => {
                       setEditingId(m.marketId);
                       setForm({ marketCode: m.marketCode, marketName: m.marketName, marketNameMr: m.marketNameMr ?? "", address: m.address ?? "", ward: m.ward ?? "" });
-                    }}>
-                      Edit
-                    </button>
-                    <button className="text-civic-rose hover:underline" onClick={() => handleDelete(m.marketId)}>
-                      Delete
-                    </button>
+                    }} />
+                    <ActionIconButton icon="delete" label={`Delete ${m.marketName}`} onClick={() => handleDelete(m.marketId)} />
+                    </div>
                   </td>
                 </tr>
               ))}
-              {markets.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-xs text-slate-400">No markets configured yet.</td></tr>}
+              {markets.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-xs text-slate-400">No markets configured yet.</td></tr>}
             </tbody>
           </table>
         </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 
 interface Market {
@@ -223,9 +224,10 @@ export default function OtaGaleMasterPage({ recordType }: OtaGaleMasterPageProps
         </form>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[800px] text-sm">
             <thead>
               <tr className="text-left text-xs uppercase text-slate-500 border-b">
+                <th className="py-2 pr-4">S.No.</th>
                 <th className="py-2 pr-4">OTA/Gale</th>
                 <th className="py-2 pr-4">Customer</th>
                 <th className="py-2 pr-4">Mobile</th>
@@ -237,8 +239,9 @@ export default function OtaGaleMasterPage({ recordType }: OtaGaleMasterPageProps
               </tr>
             </thead>
             <tbody>
-              {properties.map((property) => (
+              {properties.map((property, index) => (
                 <tr key={property.propertyId} className="border-b last:border-0">
+                  <td className="py-2 pr-4">{index + 1}</td>
                   <td className="py-2 pr-4">{property.otaGaleNo}</td>
                   <td className="py-2 pr-4">{property.customerFullName}</td>
                   <td className="py-2 pr-4 font-mono text-xs">{property.customerMobileNumber}</td>
@@ -246,10 +249,11 @@ export default function OtaGaleMasterPage({ recordType }: OtaGaleMasterPageProps
                   <td className="py-2 pr-4">{property.marketName}</td>
                   <td className="py-2 pr-4">{property.unitSevakar ?? "-"}</td>
                   <td className="py-2 pr-4">{property.closedAt ? new Date(property.closedAt).toLocaleDateString("en-IN") : "Open"}</td>
-                  <td className="py-2 flex gap-3">
-                    <button
-                      type="button"
-                      className="text-civic-teal hover:underline"
+                  <td className="py-2">
+                    <div className="flex items-center gap-1">
+                    <ActionIconButton
+                      icon="edit"
+                      label={`Edit ${property.otaGaleNo}`}
                       onClick={() => {
                         setEditingId(property.propertyId);
                         setForm({
@@ -262,18 +266,15 @@ export default function OtaGaleMasterPage({ recordType }: OtaGaleMasterPageProps
                           closedAt: property.closedAt ? property.closedAt.slice(0, 10) : ""
                         });
                       }}
-                    >
-                      Edit
-                    </button>
-                    <button type="button" className="text-civic-rose hover:underline" onClick={() => handleDelete(property.propertyId)}>
-                      Delete
-                    </button>
+                    />
+                    <ActionIconButton icon="delete" label={`Delete ${property.otaGaleNo}`} onClick={() => handleDelete(property.propertyId)} />
+                    </div>
                   </td>
                 </tr>
               ))}
               {properties.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-xs text-slate-400">
+                  <td colSpan={9} className="py-6 text-center text-xs text-slate-400">
                     No {recordType.toUpperCase()} records found.
                   </td>
                 </tr>

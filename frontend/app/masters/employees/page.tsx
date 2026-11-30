@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 
 interface Employee {
@@ -138,9 +139,11 @@ export default function EmployeesMasterPage() {
       {error && <p className="text-civic-rose text-sm mb-4">{error}</p>}
 
       <div className="card p-5">
+        <div className="responsive-table">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
+              <th className="py-2 pr-4">S.No.</th>
               <th className="py-2 pr-4">Name</th>
               <th className="py-2 pr-4">Mobile</th>
               <th className="py-2 pr-4">Role</th>
@@ -150,8 +153,9 @@ export default function EmployeesMasterPage() {
             </tr>
           </thead>
           <tbody>
-            {employees.map((e) => (
+            {employees.map((e, index) => (
               <tr key={e.userId} className="border-b last:border-0">
+                <td className="py-2 pr-4">{index + 1}</td>
                 <td className="py-2 pr-4">{e.fullName}</td>
                 <td className="py-2 pr-4 font-mono text-xs">{e.mobileNumber}</td>
                 <td className="py-2 pr-4">{e.roleName}</td>
@@ -166,9 +170,12 @@ export default function EmployeesMasterPage() {
                           {market.marketName}
                         </label>
                       ))}
-                      <button className="text-civic-teal hover:underline text-xs" disabled={assignmentBusy === e.userId}>
-                        {assignmentBusy === e.userId ? "Saving..." : "Save"}
-                      </button>
+                      <ActionIconButton
+                        icon="save"
+                        label={assignmentBusy === e.userId ? `Saving market assignments for ${e.fullName}` : `Save market assignments for ${e.fullName}`}
+                        type="submit"
+                        disabled={assignmentBusy === e.userId}
+                      />
                     </form>
                   )}
                 </td>
@@ -177,11 +184,9 @@ export default function EmployeesMasterPage() {
                   {(e.roleName === "Admin" || e.roleName === "SuperAdmin") ? (
                     <span className="text-xs text-slate-400">Reserved</span>
                   ) : (
-                    <div className="flex gap-3">
-                      <button className="text-civic-teal hover:underline" onClick={() => startEdit(e)}>
-                        Edit
-                      </button>
-                      <button className="text-civic-rose hover:underline" onClick={async () => {
+                    <div className="flex items-center gap-1">
+                      <ActionIconButton icon="edit" label={`Edit ${e.fullName}`} onClick={() => startEdit(e)} />
+                      <ActionIconButton icon="delete" label={`Delete ${e.fullName}`} onClick={async () => {
                         if (!window.confirm("Delete this user?")) return;
                         setError(null);
                         try {
@@ -190,19 +195,18 @@ export default function EmployeesMasterPage() {
                         } catch (err) {
                           setError(err instanceof ApiError ? err.message : "Could not delete user.");
                         }
-                      }}>
-                        Delete
-                      </button>
+                      }} />
                     </div>
                   )}
                 </td>
               </tr>
             ))}
             {employees.length === 0 && !error && (
-              <tr><td colSpan={6} className="py-6 text-center text-xs text-slate-400">No employees found.</td></tr>
+              <tr><td colSpan={7} className="py-6 text-center text-xs text-slate-400">No employees found.</td></tr>
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </AppShell>
   );

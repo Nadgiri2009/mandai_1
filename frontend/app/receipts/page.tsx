@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
+import { ActionIconSvg } from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
@@ -158,8 +159,13 @@ export default function ReceiptsListPage() {
                 <td className="py-2 pr-4">{r.paymentMode}</td>
                 <td className="py-2 pr-4">{r.status}</td>
                 <td className="py-2">
-                  <Link href={`/receipts/${r.receiptNumber}`} className="text-civic-teal hover:underline text-xs">
-                    View / Print
+                  <Link
+                    href={`/receipts/${r.receiptNumber}`}
+                    aria-label={`View and print receipt ${r.receiptNumber}`}
+                    title="View / Print"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-md text-civic-teal transition-colors hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-civic-teal focus-visible:ring-offset-2"
+                  >
+                    <ActionIconSvg name="view" />
                   </Link>
                 </td>
               </tr>

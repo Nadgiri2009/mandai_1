@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import ActionIconButton from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 
 interface ReceiptType {
@@ -92,32 +93,34 @@ export default function ReceiptTypesMasterPage() {
       {error && <p className="text-civic-rose text-sm mb-4">{error}</p>}
 
       <div className="card p-5">
+        <div className="responsive-table">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
+              <th className="py-2 pr-4">S.No.</th>
               <th className="py-2 pr-4">Type</th>
               <th className="py-2 pr-4">Active</th>
               <th className="py-2">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {receiptTypes.map((receiptType) => (
+            {receiptTypes.map((receiptType, index) => (
               <tr key={receiptType.receiptTypeId} className="border-b last:border-0">
+                <td className="py-2 pr-4">{index + 1}</td>
                 <td className="py-2 pr-4">{receiptType.typeName}</td>
                 <td className="py-2 pr-4">{receiptType.isActive ? "Yes" : "No"}</td>
                 <td className="py-2">
-                  <button className="text-civic-teal hover:underline" onClick={() => startEdit(receiptType)}>
-                    Edit
-                  </button>
-                  <button className="text-civic-rose hover:underline" onClick={() => handleDelete(receiptType.receiptTypeId)}>
-                    Delete
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <ActionIconButton icon="edit" label={`Edit ${receiptType.typeName}`} onClick={() => startEdit(receiptType)} />
+                    <ActionIconButton icon="delete" label={`Delete ${receiptType.typeName}`} onClick={() => handleDelete(receiptType.receiptTypeId)} />
+                  </div>
                 </td>
               </tr>
             ))}
-            {receiptTypes.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-xs text-slate-400">No receipt types configured yet.</td></tr>}
+            {receiptTypes.length === 0 && <tr><td colSpan={4} className="py-6 text-center text-xs text-slate-400">No receipt types configured yet.</td></tr>}
           </tbody>
         </table>
+        </div>
       </div>
     </AppShell>
   );

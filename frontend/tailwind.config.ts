@@ -5,16 +5,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#1B2436",       // primary text / headers
+        ink: "#26192D",       // primary text / headers
         slate: {
           850: "#232E44"
         },
         civic: {
-          navy: "#1E2A47",     // primary brand
-          teal: "#0E7C7B",     // accent - collections, positive
+          navy: "#3B0D50",     // deep purple brand
+          teal: "#A34A84",     // magenta brand accent
           amber: "#C97A2B",    // accent - pending/warning, echoes municipal seal tones
           rose: "#B94A48",     // void/error
-          mist: "#F4F6F8"      // page background
+          mist: "#F7F3F8"      // page background
         }
       },
       fontFamily: {

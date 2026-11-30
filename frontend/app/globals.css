@@ -25,7 +25,7 @@
     @apply font-display;
   }
   :focus-visible {
-    outline: 2px solid #0E7C7B;
+    outline: 2px solid #A34A84;
     outline-offset: 2px;
   }
 }
@@ -102,7 +102,14 @@
     @apply overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm;
   }
   .btn-primary {
-    @apply rounded-md bg-civic-navy px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[#16203a] disabled:cursor-not-allowed disabled:opacity-50 sm:py-2;
+    @apply rounded-md px-4 py-3 text-sm font-medium text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:py-2;
+    background-image: linear-gradient(110deg, #A34A84 0%, #3B0D50 100%);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(110deg, #8F3972 0%, #2E083F 100%);
+  }
+  .brand-gradient {
+    background-image: linear-gradient(110deg, #A34A84 0%, #3B0D50 100%);
   }
   .btn-secondary {
     @apply rounded-md border border-civic-navy bg-white px-4 py-3 text-sm font-medium text-civic-navy transition-colors hover:bg-civic-mist sm:py-2;

@@ -98,6 +98,7 @@ export default function GstConfigurationPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase text-slate-500">
+                <th className="py-2 pr-4">S.No.</th>
                 <th className="py-2 pr-4">Market</th>
                 <th className="py-2 pr-4">CGST %</th>
                 <th className="py-2 pr-4">SGST %</th>
@@ -106,8 +107,9 @@ export default function GstConfigurationPage() {
               </tr>
             </thead>
             <tbody>
-              {configs.map((c) => (
+              {configs.map((c, index) => (
                 <tr key={c.configId} className="border-b last:border-0">
+                  <td className="py-2 pr-4">{index + 1}</td>
                   <td className="py-2 pr-4">{markets.find((m) => m.marketId === c.marketId)?.marketName ?? "Global"}</td>
                   <td className="py-2 pr-4">{c.cgstPercent}%</td>
                   <td className="py-2 pr-4">{c.sgstPercent}%</td>
@@ -115,7 +117,7 @@ export default function GstConfigurationPage() {
                   <td className="py-2">{new Date(c.effectiveFrom).toLocaleDateString("en-IN")}</td>
                 </tr>
               ))}
-              {configs.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-xs text-slate-400">No GST configuration set yet - receipts cannot be issued until one exists.</td></tr>}
+              {configs.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-xs text-slate-400">No GST configuration set yet - receipts cannot be issued until one exists.</td></tr>}
             </tbody>
           </table>
         </div>

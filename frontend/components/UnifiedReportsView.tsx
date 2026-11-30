@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
+import { ActionIconSvg } from "@/components/ActionIconButton";
 import { api, ApiError } from "@/lib/api";
 import { exportRowsToExcel, exportRowsToPdf } from "@/lib/reportExport";
 
@@ -232,8 +233,13 @@ export default function UnifiedReportsView() {
                 <td className="py-2 pr-4">₹{r.totalAmount.toFixed(2)}</td>
                 <td className="py-2 pr-4">{r.status}</td>
                 <td className="py-2 pr-4">
-                  <a href={`/receipts/${encodeURIComponent(r.receiptNumber)}`} className="text-civic-teal hover:underline text-xs">
-                    View / Print
+                  <a
+                    href={`/receipts/${encodeURIComponent(r.receiptNumber)}`}
+                    aria-label={`View and print receipt ${r.receiptNumber}`}
+                    title="View / Print"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-md text-civic-teal transition-colors hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-civic-teal focus-visible:ring-offset-2"
+                  >
+                    <ActionIconSvg name="view" />
                   </a>
                 </td>
               </tr>

@@ -118,7 +118,8 @@ export default function EmployeeCollectionReportPage() {
       {error && <p className="text-civic-rose text-sm mb-4">{error}</p>}
 
       <div className="card p-5">
-        <table className="w-full text-sm">
+        <div className="responsive-table">
+        <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500 border-b">
               <th className="py-2 pr-4">{mode === "daily" ? "Date / Employee" : "Date"}</th>
@@ -142,6 +143,7 @@ export default function EmployeeCollectionReportPage() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </AppShell>
   );

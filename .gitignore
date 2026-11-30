@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # .NET / ASP.NET Core
 [Bb]in/
 [Oo]bj/
@@ -9,34 +8,25 @@
 *.db
 *.db-shm
 *.db-wal
+*.mdf
+*.ldf
 .vs/
-.vscode/
-appsettings.Development.json
-appsettings.Local.json
-appsettings.json
+
+# Local configuration and secrets
+**/appsettings.json
+**/appsettings.*.json
+!**/appsettings.example.json
+!**/appsettings.*.example.json
+**/secrets.json
+**/secrets.*.json
 publish/
 
 # Node / Next.js
-=======
-bin/
-obj/
-appsettings.json
-appsettings.Development.json
-appsettings.Local.json
-.env
-.env.*
-*.pem
-*.user
-.vs/
-publish/
-
-
->>>>>>> 67db7022926aa8192e3dcc929e1a7953b792cb57
 node_modules/
 .next/
 out/
 dist/
-<<<<<<< HEAD
+build/
 coverage/
 *.tsbuildinfo
 npm-debug.log*
@@ -47,51 +37,39 @@ pnpm-debug.log*
 # Environment files
 .env
 .env.*
-!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.template
+
+# Local certificates and private keys
+*.pem
+*.pfx
+*.p12
+*.key
 
 # IDE / editor settings
+.vscode/
 .idea/
 *.code-workspace
 *.swp
 *.swo
 *~
+*.user
 
 # OS files
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs and temporary files
 logs/
 *.log
+*.bak
 
 # Python (tooling/scripts)
 __pycache__/
 *.py[cod]
 venv/
 .venv/
-=======
-build/
 
-.env
-.env.local
-.env.development
-.env.production
-
-bin/
-obj/
-
-.vscode/
-.idea/
-
-*.log
-
-*.bak
-*.mdf
-*.ldf
-
-coverage/
-
-.DS_Store
-Thumbs.db
->>>>>>> 67db7022926aa8192e3dcc929e1a7953b792cb57
 backend-history.bundle
