@@ -218,9 +218,7 @@ namespace MandaiSystem.Api.Controllers
                 fixedCgstAmount = receiptType?.FixedCGSTAmount,
                 fixedSgstAmount = receiptType?.FixedSGSTAmount,
                 fixedTotalAmount = receiptType?.FixedBaseAmount + receiptType?.FixedCGSTAmount + receiptType?.FixedSGSTAmount,
-                parvanaFeeAmount = IsOtaGaleType(receiptType?.TypeName)
-                    ? ReceiptService.OtaGaleParvanaFeeAmount
-                    : amountBreakdown?.ParvanaFeeAmount ?? 0,
+                parvanaFeeAmount = amountBreakdown?.ParvanaFeeAmount ?? 0,
                 amountBreakdown = amountBreakdown == null ? null : new
                 {
                     baseAmount = amountBreakdown.BaseAmount,
@@ -230,12 +228,6 @@ namespace MandaiSystem.Api.Controllers
                     totalAmount = amountBreakdown.TotalAmount
                 }
             });
-        }
-
-        static bool IsOtaGaleType(string? typeName)
-        {
-            return string.Equals(typeName?.Trim(), "OTA", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(typeName?.Trim(), "Gale", StringComparison.OrdinalIgnoreCase);
         }
 
         [HttpGet("ota-gale-options")]

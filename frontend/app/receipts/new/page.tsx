@@ -42,7 +42,6 @@ export default function NewReceiptPage() {
   const [overrideReason, setOverrideReason] = useState("");
   const [suggestedAmount, setSuggestedAmount] = useState<number | null>(null);
   const [amountBreakdown, setAmountBreakdown] = useState<{ base: number; cgst: number; sgst: number; parvanaFee: number; total: number } | null>(null);
-  const [otaGaleParvanaFee, setOtaGaleParvanaFee] = useState<number | null>(null);
   const [amountBreakdownLoading, setAmountBreakdownLoading] = useState(false);
   const [paymentMode, setPaymentMode] = useState("Cash");
   const [applicantAddress, setApplicantAddress] = useState("");
@@ -69,6 +68,7 @@ export default function NewReceiptPage() {
   const isOtaReceipt = selectedReceiptTypeKey === "ota";
   const isGaleReceipt = selectedReceiptTypeKey === "gale";
   const isOtaGaleReceipt = isOtaReceipt || isGaleReceipt;
+  const otaGaleBreakdown = isOtaGaleReceipt ? calculateOtaGaleBreakdown(baseAmount) : null;
   const propertyLabel = isOtaReceipt ? "OTA No." : isGaleReceipt ? "GALE No." : "Ota/Gale No.";
 
   useEffect(() => {
@@ -131,7 +131,6 @@ export default function NewReceiptPage() {
     if (!marketId || !receiptTypeId) {
       setSuggestedAmount(null);
       setAmountBreakdown(null);
-      setOtaGaleParvanaFee(null);
       setAmountBreakdownLoading(false);
       return;
     }
@@ -147,13 +146,11 @@ export default function NewReceiptPage() {
     api
       .get<{
         suggestedBaseAmount: number | null;
-        parvanaFeeAmount?: number;
         amountBreakdown?: { baseAmount: number; cgstAmount: number; sgstAmount: number; parvanaFeeAmount: number; totalAmount: number } | null;
       }>(`/receipts/suggest-base-amount?${qs.toString()}`)
       .then((r) => {
         if (!active) return;
         setSuggestedAmount(r.suggestedBaseAmount);
-        setOtaGaleParvanaFee(isOtaGaleReceipt ? r.parvanaFeeAmount ?? null : null);
         setAmountBreakdown(r.amountBreakdown ? {
           base: r.amountBreakdown.baseAmount,
           cgst: r.amountBreakdown.cgstAmount,
@@ -167,7 +164,6 @@ export default function NewReceiptPage() {
         if (!active) return;
         setSuggestedAmount(null);
         setAmountBreakdown(null);
-        setOtaGaleParvanaFee(null);
         setError(err instanceof ApiError ? err.message : "Could not load the receipt amount configuration.");
       })
       .finally(() => { if (active) setAmountBreakdownLoading(false); });
@@ -347,8 +343,8 @@ export default function NewReceiptPage() {
           <p className="font-mono text-sm text-civic-teal mb-4">{result.receiptNumber}</p>
           <dl className="text-sm space-y-1 mb-4">
             <Row label="Base Amount" value={result.baseAmount} />
-            <Row label="CGST" value={result.cgstAmount} />
-            <Row label="SGST" value={result.sgstAmount} />
+            <Row label={isOtaGaleReceipt ? "CGST (9%)" : "CGST"} value={result.cgstAmount} />
+            <Row label={isOtaGaleReceipt ? "SGST (9%)" : "SGST"} value={result.sgstAmount} />
             {result.parvanaFeeAmount > 0 && <Row label={isOtaGaleReceipt ? "Pheri Parvana Fee" : "Parvana Fee"} value={result.parvanaFeeAmount} />}
             <Row label="Total" value={result.totalAmount} bold />
           </dl>
@@ -489,7 +485,7 @@ export default function NewReceiptPage() {
 
         <div className="border-t pt-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {!isFeriReceipt && <div>
+            {!isFeriReceipt && !isOtaGaleReceipt && <div>
               <label className="label-field">
                 Base Amount {suggestedAmount != null && <span className="text-civic-teal">(rate card suggests ₹{suggestedAmount})</span>}
               </label>
@@ -504,21 +500,43 @@ export default function NewReceiptPage() {
               </select>
             </div>
           </div>
-          {(isFeriReceipt || isOtaGaleReceipt) && (
-            isOtaGaleReceipt && !amountBreakdown && otaGaleParvanaFee !== null ? (
-              <p role="status" className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
-                Pheri Parvana Fee: {formatRupees(otaGaleParvanaFee)} (added once to the {isOtaReceipt ? "OTA" : "Gale"} receipt total)
+          {isOtaGaleReceipt && (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="label-field">
+                  Base Amount {suggestedAmount != null && <span className="text-civic-teal">(rate card: ₹{suggestedAmount})</span>}
+                </label>
+                <input
+                  className="input-field"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={baseAmount}
+                  onChange={(e) => setBaseAmount(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label-field">SGST (9%)</label>
+                <input className="input-field bg-slate-100" type="text" value={otaGaleBreakdown ? formatRupeesWithPaise(otaGaleBreakdown.sgst) : ""} placeholder="Enter base amount" readOnly />
+              </div>
+              <div>
+                <label className="label-field">CGST (9%)</label>
+                <input className="input-field bg-slate-100" type="text" value={otaGaleBreakdown ? formatRupeesWithPaise(otaGaleBreakdown.cgst) : ""} placeholder="Enter base amount" readOnly />
+              </div>
+              <div>
+                <label className="label-field">Final Amount</label>
+                <input className="input-field bg-slate-100 font-semibold" type="text" value={otaGaleBreakdown ? formatRupeesWithPaise(otaGaleBreakdown.total) : ""} placeholder="Enter base amount" readOnly />
+              </div>
+              <p className="text-xs text-slate-500 sm:col-span-2 lg:col-span-4">
+                Base Amount + 9% SGST + 9% CGST = Final Amount
               </p>
-            ) : amountBreakdown ? (
+            </div>
+          )}
+          {isFeriReceipt && (
+            amountBreakdown ? (
               <p role="status" className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm font-medium text-civic-teal">
-                {isFeriReceipt ? (
-                  <>
-                    {formatRupees(amountBreakdown.base)} + {formatRupees(amountBreakdown.sgst)} SGST + {formatRupees(amountBreakdown.cgst)} CGST
-                    {" = "}{formatRupees(amountBreakdown.total)}
-                  </>
-                ) : (
-                  <>Pheri Parvana Fee: {formatRupees(amountBreakdown.parvanaFee)} (added once to the {isOtaReceipt ? "OTA" : "Gale"} receipt total)</>
-                )}
+                {formatRupees(amountBreakdown.base)} + {formatRupees(amountBreakdown.sgst)} SGST + {formatRupees(amountBreakdown.cgst)} CGST
+                {" = "}{formatRupees(amountBreakdown.total)}
               </p>
             ) : (
               <p className="text-xs text-slate-500">{amountBreakdownLoading ? "Loading the configured amount breakdown…" : "The server-calculated amount breakdown is unavailable. Check the receipt-type and GST configuration."}</p>
@@ -599,6 +617,26 @@ function Row({ label, value, bold }: { label: string; value: number; bold?: bool
 
 function formatRupees(amount: number): string {
   return `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+function formatRupeesWithPaise(amount: number): string {
+  return `₹${amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function calculateOtaGaleBreakdown(baseAmount: string): { cgst: number; sgst: number; total: number } | null {
+  const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(baseAmount.trim());
+  if (!match) return null;
+
+  const baseCents = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  const taxNumerator = baseCents * 9;
+  if (!Number.isSafeInteger(taxNumerator)) return null;
+
+  let taxCents = Math.floor(taxNumerator / 100);
+  const remainder = taxNumerator % 100;
+  if (remainder > 50 || (remainder === 50 && taxCents % 2 !== 0)) taxCents += 1;
+
+  const taxAmount = taxCents / 100;
+  return { cgst: taxAmount, sgst: taxAmount, total: (baseCents + taxCents * 2) / 100 };
 }
 
 function StatusPill({ status }: { status: string }) {

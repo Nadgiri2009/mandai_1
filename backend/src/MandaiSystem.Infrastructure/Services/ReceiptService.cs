@@ -14,14 +14,13 @@ namespace MandaiSystem.Infrastructure.Services
         public decimal TotalAmount { get; set; }
     }
 
-    // Tax rates come from GSTConfiguration; Pheri Parvana uses fixed amounts,
-    // while OTA/Gale receipts add the fixed Parvana fee.
+    // Tax rates come from GSTConfiguration except for Pheri Parvana and OTA/Gale.
     public class ReceiptService
     {
         const decimal DefaultPheriBaseAmount = 4100m;
         const decimal DefaultPheriSgstAmount = 450m;
         const decimal DefaultPheriCgstAmount = 450m;
-        public const decimal OtaGaleParvanaFeeAmount = 10m;
+        const decimal OtaGaleTaxPercent = 9m;
 
         readonly AppDbContext _db;
         readonly IReceiptNumberGenerator _numberGen;
@@ -114,29 +113,18 @@ namespace MandaiSystem.Infrastructure.Services
 
             if (IsOtaGaleType(receiptType?.TypeName))
             {
-                ReceiptCalculation calculation;
-                if (receiptType!.FixedBaseAmount is decimal otaGaleFixedBase
-                    && receiptType.FixedCGSTAmount is decimal otaGaleFixedCgst
-                    && receiptType.FixedSGSTAmount is decimal otaGaleFixedSgst)
-                {
-                    if (requestedBaseAmount != otaGaleFixedBase)
-                        throw new InvalidOperationException($"Base amount for {receiptType.TypeName} must be {otaGaleFixedBase:0.00}.");
-                    calculation = new ReceiptCalculation
-                    {
-                        BaseAmount = otaGaleFixedBase,
-                        CGSTAmount = otaGaleFixedCgst,
-                        SGSTAmount = otaGaleFixedSgst,
-                        TotalAmount = otaGaleFixedBase + otaGaleFixedCgst + otaGaleFixedSgst
-                    };
-                }
-                else
-                {
-                    calculation = await CalculateAsync(marketId, requestedBaseAmount, asOf, ct);
-                }
+                var otaGaleBaseAmount = receiptType?.FixedBaseAmount ?? requestedBaseAmount;
+                if (receiptType?.FixedBaseAmount is decimal fixedBaseAmount && requestedBaseAmount != fixedBaseAmount)
+                    throw new InvalidOperationException($"Base amount for {receiptType?.TypeName ?? "OTA/Gale"} must be {fixedBaseAmount:0.00}.");
 
-                calculation.TotalAmount += OtaGaleParvanaFeeAmount - calculation.ParvanaFeeAmount;
-                calculation.ParvanaFeeAmount = OtaGaleParvanaFeeAmount;
-                return calculation;
+                var taxAmount = Math.Round(otaGaleBaseAmount * OtaGaleTaxPercent / 100m, 2);
+                return new ReceiptCalculation
+                {
+                    BaseAmount = otaGaleBaseAmount,
+                    CGSTAmount = taxAmount,
+                    SGSTAmount = taxAmount,
+                    TotalAmount = otaGaleBaseAmount + taxAmount + taxAmount
+                };
             }
 
             if (receiptType?.FixedBaseAmount is decimal fixedBase && receiptType.FixedCGSTAmount is decimal fixedCgst && receiptType.FixedSGSTAmount is decimal fixedSgst)

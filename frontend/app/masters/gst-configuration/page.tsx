@@ -59,7 +59,7 @@ export default function GstConfigurationPage() {
     <AppShell>
       <h1 className="text-xl font-display font-semibold mb-1">GST Configuration</h1>
       <p className="text-sm text-slate-500 mb-2 max-w-2xl">
-        OTA and Gale receipts use a fixed ₹10 Pheri Parvana fee, while Pheri Parvana receipts use their fixed ₹5,000 breakdown. Other receipts use the fee and tax rates configured here. Rate-based receipts cannot be issued for a market until a rate is entered here -
+        OTA and Gale receipts calculate 9% SGST and 9% CGST on the base amount. Pheri Parvana receipts keep their fixed ₹5,000 breakdown. Other receipts use the fee and tax rates configured here. Rate-based receipts cannot be issued for a market until a rate is entered here -
         confirm applicability and the correct percentage with your finance/GST officer before adding one
         (see SRS §1 and §17 for why this matters).
       </p>

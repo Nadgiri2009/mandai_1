@@ -123,8 +123,8 @@ export default function ReceiptPrintView({ receipt }: { receipt: FullReceipt }) 
                 />
               ))
             : <Row label="Base Amount" value={receipt.baseAmount} />}
-          <Row label="CGST" value={receipt.cgstAmount} />
-          <Row label="SGST" value={receipt.sgstAmount} />
+          <Row label={isOtaGaleReceipt ? "CGST (9%)" : "CGST"} value={receipt.cgstAmount} />
+          <Row label={isOtaGaleReceipt ? "SGST (9%)" : "SGST"} value={receipt.sgstAmount} />
           {receipt.parvanaFeeAmount > 0 && <Row label={isOtaGaleReceipt ? "Pheri Parvana Fee" : "Parvana Fee"} value={receipt.parvanaFeeAmount} />}
           <tr className="border-t border-slate-800 font-semibold">
             <td className="py-1">Total</td>
