@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import ActionIconButton, { ActionIconSvg } from "@/components/ActionIconButton";
@@ -24,6 +24,14 @@ interface ReceiptRow {
 interface ListResponse { total: number; page: number; pageSize: number; items: ReceiptRow[]; }
 interface EmployeeOption { userId: number; fullName: string; }
 interface MarketOption { marketId: number; marketName: string; }
+interface ReceiptFilters {
+  status: string;
+  paymentMode: string;
+  employeeId: string;
+  marketId: string;
+  from: string;
+  to: string;
+}
 
 export default function ReceiptsListPage() {
   const { user, isReady } = useAuth();
@@ -36,6 +44,14 @@ export default function ReceiptsListPage() {
   const [marketId, setMarketId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState<ReceiptFilters>({
+    status: "",
+    paymentMode: "",
+    employeeId: "",
+    marketId: "",
+    from: "",
+    to: "",
+  });
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [markets, setMarkets] = useState<MarketOption[]>([]);
   const [page, setPage] = useState(1);
@@ -119,22 +135,28 @@ export default function ReceiptsListPage() {
 
   useEffect(() => {
     if (!isReady || !user) return;
-    const queryEmployeeId = canViewAll ? employeeId : user.userId;
+    const queryEmployeeId = canViewAll ? appliedFilters.employeeId : user.userId;
     const qs = new URLSearchParams({
       page: String(page),
       pageSize: "10",
-      ...(status ? { status } : {}),
-      ...(paymentMode ? { paymentMode } : {}),
+      ...(appliedFilters.status ? { status: appliedFilters.status } : {}),
+      ...(appliedFilters.paymentMode ? { paymentMode: appliedFilters.paymentMode } : {}),
       ...(queryEmployeeId ? { employeeId: queryEmployeeId } : {}),
-      ...(canViewAll && marketId ? { marketId } : {}),
-      ...(from ? { from } : {}),
-      ...(to ? { to: `${to}T23:59:59.999` } : {})
+      ...(canViewAll && appliedFilters.marketId ? { marketId: appliedFilters.marketId } : {}),
+      ...(appliedFilters.from ? { from: appliedFilters.from } : {}),
+      ...(appliedFilters.to ? { to: `${appliedFilters.to}T23:59:59.999` } : {})
     });
     api
       .get<ListResponse>(`/receipts?${qs.toString()}`)
       .then((response) => { setData(response); setError(null); })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load receipts."));
-  }, [page, status, paymentMode, employeeId, marketId, from, to, refreshKey, isReady, user?.userId, canViewAll]);
+  }, [page, appliedFilters, refreshKey, isReady, user?.userId, canViewAll]);
+
+  function searchReceipts(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPage(1);
+    setAppliedFilters({ status, paymentMode, employeeId, marketId, from, to });
+  }
 
   async function deleteReceipt(receipt: ReceiptRow) {
     if (!window.confirm(`Remove receipt ${receipt.receiptNumber} from active records? This action will be audited.`)) return;
@@ -163,19 +185,19 @@ export default function ReceiptsListPage() {
         </div>
       </div>
 
-      <section className="card mb-5 grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <form onSubmit={searchReceipts} className="card mb-5 grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
         {canViewAll && (
           <>
             <div>
               <label className="label-field">Created By</label>
-              <select className="input-field w-full" value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setPage(1); }}>
+                  <select className="input-field w-full" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
                 <option value="">All users</option>
                 {employees.map((employee) => <option key={employee.userId} value={employee.userId}>{employee.fullName}</option>)}
               </select>
             </div>
             <div>
               <label className="label-field">Market</label>
-              <select className="input-field w-full" value={marketId} onChange={(e) => { setMarketId(e.target.value); setPage(1); }}>
+              <select className="input-field w-full" value={marketId} onChange={(e) => setMarketId(e.target.value)}>
                 <option value="">All markets</option>
                 {markets.map((market) => <option key={market.marketId} value={market.marketId}>{market.marketName}</option>)}
               </select>
@@ -184,15 +206,15 @@ export default function ReceiptsListPage() {
         )}
         <div>
           <label className="label-field">From date</label>
-          <input className="input-field w-full" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
+          <input className="input-field w-full" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
         <div>
           <label className="label-field">To date</label>
-          <input className="input-field w-full" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
+          <input className="input-field w-full" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
         <div>
           <label className="label-field">Payment mode</label>
-          <select className="input-field w-full" value={paymentMode} onChange={(e) => { setPaymentMode(e.target.value); setPage(1); }}>
+          <select className="input-field w-full" value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
             <option value="">All payment modes</option>
             <option value="Cash">Cash</option>
             <option value="Card">Card</option>
@@ -202,13 +224,16 @@ export default function ReceiptsListPage() {
         </div>
         <div>
           <label className="label-field">Status</label>
-          <select className="input-field w-full" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+          <select className="input-field w-full" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             <option value="Paid">Paid</option>
             <option value="Void">Void</option>
           </select>
         </div>
-      </section>
+        <div className="flex justify-end sm:col-span-2 lg:col-span-4">
+          <button className="btn-primary w-full sm:w-auto sm:min-w-32" type="submit">Search</button>
+        </div>
+      </form>
 
       {error && <p className="text-civic-rose text-sm mb-4">{error}</p>}
 

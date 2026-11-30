@@ -20,7 +20,14 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isReady && user) router.replace("/dashboard");
+    if (!isReady) return;
+    if (new URLSearchParams(window.location.search).get("clearSession") === "1") {
+      window.localStorage.removeItem("accessToken");
+      window.localStorage.removeItem("refreshToken");
+      window.dispatchEvent(new Event("authTokensUpdated"));
+      return;
+    }
+    if (user) router.replace("/dashboard");
   }, [isReady, user, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
