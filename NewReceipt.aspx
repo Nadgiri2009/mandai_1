@@ -1,0 +1,59 @@
+<%@ Page Language="C#" MasterPageFile="~/Site.master" AutoEventWireup="true" CodeBehind="NewReceipt.aspx.cs" Inherits="MandaiSystem.NewReceipt" %>
+<asp:Content ID="HeadContent1" ContentPlaceHolderID="HeadContent" runat="server">
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</asp:Content>
+<asp:Content ID="Content1" ContentPlaceHolderID="MainContent" runat="server">
+    <h1>New Receipt</h1>
+    <p class="muted">Market, GST rate, and rate card are looked up from configured master data.</p>
+    <asp:Label runat="server" ID="lblMessage" CssClass="error" />
+    <asp:Panel runat="server" ID="pnlForm" CssClass="card">
+        <div class="grid">
+            <div class="field"><label>Employee Name</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
+            <div class="field"><label>Market</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></div>
+            <div class="field"><label>Receipt Type</label><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></div>
+            <asp:Panel runat="server" ID="pnlProperty" CssClass="field">
+                <label><asp:Literal runat="server" ID="ltPropertyLabel" Text="OTA/Gale No." /></label>
+                <asp:TextBox runat="server" ID="txtProperty" CssClass="input" />
+            </asp:Panel>
+            <div class="field"><label>Customer Mobile Number</label><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></div>
+            <div class="field"><label>Customer Name</label><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></div>
+            <div class="field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
+            <div class="field"><label>Base Amount Override Reason</label><asp:TextBox runat="server" ID="txtOverrideReason" CssClass="input" /></div>
+        </div>
+        <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card">
+            <h2>Feri Parvana Details</h2>
+            <div class="grid">
+                <div class="field"><label>Applicant Address</label><asp:TextBox runat="server" ID="txtAddress" CssClass="textarea" TextMode="MultiLine" /></div>
+                <div class="field"><label>Business Type</label><asp:TextBox runat="server" ID="txtBusinessType" CssClass="input" /></div>
+                <div class="field">
+                    <label>Date From</label>
+                    <asp:TextBox runat="server" ID="txtDateFrom" CssClass="input" TextMode="Date" AutoPostBack="true" OnTextChanged="txtDateFrom_TextChanged" />
+                </div>
+                <div class="field"><label>Annual Validity / Date To</label><asp:TextBox runat="server" ID="txtDateTo" CssClass="input" TextMode="Date" ReadOnly="true" /></div>
+                <div class="field"><label>Particulars</label><asp:TextBox runat="server" ID="txtParticulars" CssClass="input" Text="Feri Parvana Fee" /></div>
+            </div>
+        </asp:Panel>
+        <asp:Literal runat="server" ID="ltBreakdown" />
+        <div class="field" style="max-width:320px;margin-top:12px">
+            <label>Payment Mode</label>
+            <asp:DropDownList runat="server" ID="ddlPaymentMode" CssClass="select">
+                <asp:ListItem Text="Cash" Value="Cash" />
+                <asp:ListItem Text="Razorpay (Card / UPI / Netbanking)" Value="Razorpay" />
+            </asp:DropDownList>
+        </div>
+        <div style="margin-top:16px"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Generate Receipt" OnClick="btnCreate_Click" /></div>
+        <asp:HiddenField runat="server" ID="hdnRazorpayPaymentId" />
+        <asp:HiddenField runat="server" ID="hdnRazorpaySignature" />
+        <asp:HiddenField runat="server" ID="hdnRazorpayOrderId" />
+        <asp:HiddenField runat="server" ID="hdnRazorpayCancelled" />
+        <asp:Button runat="server" ID="btnVerifyRazorpay" Visible="false" OnClick="btnVerifyRazorpay_Click" />
+        <asp:Button runat="server" ID="btnCancelRazorpay" Visible="false" OnClick="btnCancelRazorpay_Click" />
+    </asp:Panel>
+    <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card">
+        <h2>Receipt Generated</h2>
+        <p><strong><asp:Literal runat="server" ID="ltReceiptNumber" /></strong></p>
+        <asp:Literal runat="server" ID="ltResultDetails" />
+        <asp:Button runat="server" ID="btnPrint" CssClass="button" Text="Print" OnClientClick="window.print();return false;" />
+        <asp:Button runat="server" ID="btnNew" CssClass="button secondary" Text="New Receipt" OnClick="btnNew_Click" />
+    </asp:Panel>
+</asp:Content>

@@ -1,7 +1,8 @@
 -- ============================================================
 -- Mandai (Market) Receipt & Audit Management System
--- SQL Server DDL — matches EF Core model in MandaiSystem.Infrastructure
--- No business/demo data is inserted by this script.
+-- SQL Server DDL for the classic ASP.NET Web Forms application
+-- No demo data is inserted; the OTA/Gale Parvana fee is initialized to its
+-- required default value of 10.00.
 -- ============================================================
 
 CREATE TABLE Roles (
@@ -232,6 +233,22 @@ CREATE TABLE ReceiptSequences (
     CONSTRAINT UX_ReceiptSequences UNIQUE (MarketId, FinancialYear)
 );
 
+IF OBJECT_ID('dbo.OtaGaleParvanaConfiguration', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OtaGaleParvanaConfiguration (
+        ConfigurationId TINYINT NOT NULL PRIMARY KEY,
+        ParvanaFeeAmount DECIMAL(10,2) NOT NULL,
+        UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_OtaGaleParvanaConfiguration_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        UpdatedBy INT NULL FOREIGN KEY REFERENCES Users(UserId),
+        CONSTRAINT CK_OtaGaleParvanaConfiguration_Singleton CHECK (ConfigurationId = 1),
+        CONSTRAINT CK_OtaGaleParvanaConfiguration_Fee CHECK (ParvanaFeeAmount >= 0)
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId = 1)
+    INSERT INTO dbo.OtaGaleParvanaConfiguration(ConfigurationId, ParvanaFeeAmount)
+    VALUES (1, 10.00);
+
 -- ============================================================
 -- RBAC, administrator, and market officer setup
 -- This section is part of the single database script.
@@ -320,16 +337,6 @@ INSERT INTO RolePermissions (RoleId, PermissionId)
 SELECT @SuperAdminRoleId, PermissionId FROM Permissions
 WHERE NOT EXISTS (SELECT 1 FROM RolePermissions rp WHERE rp.RoleId = @SuperAdminRoleId AND rp.PermissionId = Permissions.PermissionId);
 
-DECLARE @AdminMobile VARCHAR(10) = '9588629955';
-INSERT INTO Users (MobileNumber, PasswordHash, RoleId, FullName, IsActive)
-SELECT @AdminMobile, '$2a$11$FH1rpPr5PyWPWU6eOMiCAeObYfl4uVs6i7182K2Wo5ixVLJ/KB1Ae',
-       @SuperAdminRoleId, 'System Administrator', 1
-WHERE NOT EXISTS (SELECT 1 FROM Users WHERE MobileNumber = @AdminMobile);
-
-UPDATE Users SET RoleId = @SuperAdminRoleId, FullName = 'System Administrator', IsActive = 1
-WHERE MobileNumber = @AdminMobile;
-
--- Real officer data supplied by the municipal officer list.
 -- Market rows are created only when the corresponding code does not exist.
 INSERT INTO Markets (MarketCode, MarketName, IsActive)
 SELECT v.MarketCode, v.MarketName, 1
@@ -345,38 +352,6 @@ FROM (VALUES
     ('SHASTRINGR', N'शास्त्री नगर')
 ) v(MarketCode, MarketName)
 WHERE NOT EXISTS (SELECT 1 FROM Markets m WHERE m.MarketCode = v.MarketCode);
-
-DECLARE @OfficerData TABLE (MobileNumber VARCHAR(10), FullName NVARCHAR(150), Email VARCHAR(150), MarketCode VARCHAR(10));
-INSERT INTO @OfficerData VALUES
-('8237391123', 'Akshay Bhandar', 'akshatsmc1@gmail.com', 'KASTURBA'),
-('9823898439', 'Manoj Burhanpure', 'manojburhanpure70@gmail.com', 'RANILAXMI'),
-('8668435439', 'Sunil Lonar', 'sunillonar7@gmail.com', 'PHULE'),
-('8657141891', 'Umesh Gayakwad', 'umeshbabangaiykwad@gmail.com', 'JODBA'),
-('8668435439', 'Sunil Lonar', 'sunillonar7@gmail.com', 'BHAGATSING'),
-('7028841050', 'Basvaraj Patil', 'patilbasvaraj1312@gmail.com', 'MURGINALA'),
-('8657141891', 'Umesh Gayakwad', 'umeshbabangaiykwad@gmail.com', 'MAMS'),
-('9359726264', 'Dadasaheb Kantenavar', 'dadasahebkantenavaru@gmail.com', 'DEGAON'),
-('7028841050', 'Basvaraj Patil', 'patilbasvaraj1312@gmail.com', 'SHASTRINGR');
-
-INSERT INTO Users (MobileNumber, PasswordHash, RoleId, FullName, Email, IsActive)
-SELECT d.MobileNumber, '$2a$11$FH1rpPr5PyWPWU6eOMiCAeObYfl4uVs6i7182K2Wo5ixVLJ/KB1Ae',
-       @OfficerRoleId, d.FullName, d.Email, 1
-FROM @OfficerData d
-WHERE NOT EXISTS (SELECT 1 FROM Users u WHERE u.MobileNumber = d.MobileNumber)
-GROUP BY d.MobileNumber, d.FullName, d.Email;
-
-UPDATE u SET RoleId = @OfficerRoleId, FullName = d.FullName, Email = d.Email, IsActive = 1
-FROM Users u JOIN (SELECT DISTINCT MobileNumber, FullName, Email FROM @OfficerData) d
-ON d.MobileNumber = u.MobileNumber;
-
-INSERT INTO EmployeeMarketAssignment (UserId, MarketId, AssignedFrom, IsPrimary, IsActive)
-SELECT u.UserId, m.MarketId, CONVERT(date, GETDATE()),
-       CASE WHEN ROW_NUMBER() OVER (PARTITION BY u.UserId ORDER BY m.MarketId) = 1 THEN 1 ELSE 0 END, 1
-FROM @OfficerData d
-JOIN Users u ON u.MobileNumber = d.MobileNumber
-JOIN Markets m ON m.MarketCode = d.MarketCode
-WHERE NOT EXISTS (SELECT 1 FROM EmployeeMarketAssignment a
-    WHERE a.UserId = u.UserId AND a.MarketId = m.MarketId AND a.AssignedTo IS NULL);
 
 -- Structured Feri Parvana data and multi-line receipt particulars.
 CREATE TABLE Departments (

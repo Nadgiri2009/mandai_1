@@ -19,6 +19,13 @@
 !**/appsettings.*.example.json
 **/secrets.json
 **/secrets.*.json
+Web.*.config
+*.publishsettings
+*.pubxml.user
+docx/tmp_*.js
+docx/tmp_*.py
+docx/token.js
+docx/
 publish/
 
 # Node / Next.js

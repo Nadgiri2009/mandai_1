@@ -1,0 +1,675 @@
+using System;
+using System.Configuration;
+using System.Data;
+using System.Data.SqlClient;
+using System.Web.UI;
+
+namespace MandaiSystem
+{
+    public partial class NewReceipt : System.Web.UI.Page
+    {
+        protected void Page_Load(object sender, EventArgs e)
+        {
+            if (!IsPostBack)
+            {
+                Security.RequireLogin();
+                txtEmployee.Text = Security.CurrentName();
+                txtDateFrom.Text = DateTime.Today.ToString("yyyy-MM-dd");
+                txtDateTo.Text = DateTime.Today.AddYears(1).AddDays(-1).ToString("yyyy-MM-dd");
+                txtBaseAmount.ReadOnly = !(Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin");
+                LoadMarkets();
+                LoadTypes();
+            }
+        }
+
+        protected void txtDateFrom_TextChanged(object sender, EventArgs e)
+        {
+            DateTime fromDate;
+            if (DateTime.TryParse(txtDateFrom.Text, out fromDate))
+                txtDateTo.Text = fromDate.AddYears(1).AddDays(-1).ToString("yyyy-MM-dd");
+        }
+
+        void LoadMarkets()
+        {
+            var role = Security.CurrentRole();
+            var sql = "SELECT MarketId,MarketName FROM Markets WHERE IsActive=1";
+            var parameters = new SqlParameter[] { };
+            if (role == "Market Officer")
+            {
+                sql += @" AND MarketId IN (SELECT MarketId FROM EmployeeMarketAssignment
+                          WHERE UserId=@UserId AND IsActive=1 AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
+                parameters = new[] { new SqlParameter("@UserId", Security.CurrentUserId()) };
+            }
+            sql += " ORDER BY MarketName";
+            ddlMarket.DataSource = Database.Table(sql, parameters);
+            ddlMarket.DataTextField = "MarketName";
+            ddlMarket.DataValueField = "MarketId";
+            ddlMarket.DataBind();
+            ddlMarket.Items.Insert(0, new System.Web.UI.WebControls.ListItem("Select market...", ""));
+        }
+
+        void LoadTypes()
+        {
+            ddlType.DataSource = Database.Table("SELECT ReceiptTypeId,TypeName FROM ReceiptTypes WHERE IsActive=1 ORDER BY TypeName");
+            ddlType.DataTextField = "TypeName";
+            ddlType.DataValueField = "ReceiptTypeId";
+            ddlType.DataBind();
+            ddlType.Items.Insert(0, new System.Web.UI.WebControls.ListItem("Select type...", ""));
+        }
+
+        protected void ddlMarket_SelectedIndexChanged(object sender, EventArgs e) { SuggestAmount(); }
+        protected void ddlType_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            pnlFeri.Visible = false;
+            pnlProperty.Visible = true;
+            ltPropertyLabel.Text = "OTA/Gale No.";
+            if (string.IsNullOrEmpty(ddlType.SelectedValue)) { SuggestAmount(); return; }
+            var typeName = Convert.ToString(Database.Scalar("SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                new SqlParameter("@Id", ddlType.SelectedValue)));
+            var key = (typeName ?? "").Trim().ToLowerInvariant();
+            pnlFeri.Visible = key == "receipt" || key == "pheri parvana" || key == "feri parvana";
+            pnlProperty.Visible = !pnlFeri.Visible;
+            if (key == "ota") ltPropertyLabel.Text = "OTA No.";
+            if (key == "gale") ltPropertyLabel.Text = "GALE No.";
+            SuggestAmount();
+        }
+
+        void SuggestAmount()
+        {
+            txtBaseAmount.Text = "";
+            ltBreakdown.Text = "";
+            if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue)) return;
+            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
+            int typeId = Convert.ToInt32(ddlType.SelectedValue);
+            DataTable typeTable = Database.Table(
+                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                new SqlParameter("@Id", typeId));
+            if (typeTable.Rows.Count == 0) return;
+            var row = typeTable.Rows[0];
+            string typeName = Convert.ToString(row["TypeName"]);
+            string key = typeName.Trim().ToLowerInvariant();
+            if (pnlFeri.Visible || key == "receipt" || key == "pheri parvana" || key == "feri parvana")
+            {
+                if (row["FixedBaseAmount"] != DBNull.Value)
+                {
+                    txtBaseAmount.Text = Convert.ToDecimal(row["FixedBaseAmount"]).ToString("0.00");
+                }
+                else txtBaseAmount.Text = "4100.00";
+                UpdateBreakdownPreview();
+                return;
+            }
+            if (row["FixedBaseAmount"] != DBNull.Value)
+            {
+                txtBaseAmount.Text = Convert.ToDecimal(row["FixedBaseAmount"]).ToString("0.00");
+            }
+            else
+            {
+                object suggested = Database.Scalar(
+                    @"SELECT TOP 1 Rate FROM RateCard
+                      WHERE MarketId=@MarketId AND ReceiptTypeId=@TypeId
+                        AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                        AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                      ORDER BY EffectiveFrom DESC",
+                    new SqlParameter("@MarketId", marketId),
+                    new SqlParameter("@TypeId", typeId));
+                if (suggested != null) txtBaseAmount.Text = Convert.ToDecimal(suggested).ToString("0.00");
+            }
+            UpdateBreakdownPreview();
+        }
+
+        void UpdateBreakdownPreview()
+        {
+            decimal baseAmount;
+            if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0) return;
+            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
+            int typeId = Convert.ToInt32(ddlType.SelectedValue);
+            DataTable typeTable = Database.Table(
+                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                new SqlParameter("@Id", typeId));
+            var row = typeTable.Rows[0];
+            string key = Convert.ToString(row["TypeName"]).Trim().ToLowerInvariant();
+            decimal cgst, sgst, parvana;
+            if (key == "ota" || key == "gale")
+            {
+                cgst = Math.Round(baseAmount * 9m / 100m, 2);
+                sgst = cgst;
+                object configuredFee = Database.Scalar(
+                    "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
+                if (configuredFee == null || configuredFee == DBNull.Value)
+                    throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
+                parvana = Convert.ToDecimal(configuredFee);
+            }
+            else if (key == "receipt" || key == "pheri parvana" || key == "feri parvana")
+            {
+                if (row["FixedCGSTAmount"] != DBNull.Value && row["FixedSGSTAmount"] != DBNull.Value)
+                {
+                    cgst = Convert.ToDecimal(row["FixedCGSTAmount"]);
+                    sgst = Convert.ToDecimal(row["FixedSGSTAmount"]);
+                }
+                else { cgst = 450m; sgst = 450m; }
+                parvana = 0m;
+            }
+            else
+            {
+                var gst = Database.Table(
+                    @"SELECT TOP 1 CGSTPercent,SGSTPercent,ParvanaFeeAmount FROM GSTConfiguration
+                      WHERE (MarketId=@MarketId OR MarketId IS NULL)
+                        AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                        AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                      ORDER BY MarketId DESC,EffectiveFrom DESC",
+                    new SqlParameter("@MarketId", marketId)).Rows;
+                if (gst.Count == 0) { lblMessage.Text = "No active GST configuration found."; return; }
+                cgst = Math.Round(baseAmount * Convert.ToDecimal(gst[0]["CGSTPercent"]) / 100m, 2);
+                sgst = Math.Round(baseAmount * Convert.ToDecimal(gst[0]["SGSTPercent"]) / 100m, 2);
+                parvana = Convert.ToDecimal(gst[0]["ParvanaFeeAmount"]);
+            }
+            var total = baseAmount + cgst + sgst + parvana;
+            ltBreakdown.Text = "<div class='card'><strong>Amount breakdown</strong><br/>CGST: ₹" +
+                cgst.ToString("N2") + " &nbsp; SGST: ₹" + sgst.ToString("N2") +
+                " &nbsp; Fee: ₹" + parvana.ToString("N2") + " &nbsp; Total: ₹" + total.ToString("N2") + "</div>";
+        }
+
+        protected void btnCreate_Click(object sender, EventArgs e)
+        {
+            lblMessage.Text = "";
+            decimal baseAmount;
+            if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue))
+            { lblMessage.Text = "Select a market and receipt type."; return; }
+            if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
+            { lblMessage.Text = "Enter a valid base amount."; return; }
+            var digits = "";
+            foreach (char c in txtMobile.Text ?? "") if (char.IsDigit(c)) digits += c;
+            if (digits.Length != 10) { lblMessage.Text = "Customer mobile number must be 10 digits."; return; }
+            if (string.IsNullOrWhiteSpace(txtCustomer.Text)) { lblMessage.Text = "Customer name is required."; return; }
+            if (string.IsNullOrWhiteSpace(txtProperty.Text) && !pnlFeri.Visible)
+            { lblMessage.Text = "Enter " + ltPropertyLabel.Text; return; }
+
+            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
+            int typeId = Convert.ToInt32(ddlType.SelectedValue);
+            string typeName = Convert.ToString(Database.Scalar("SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                new SqlParameter("@Id", typeId)));
+            string key = (typeName ?? "").Trim().ToLowerInvariant();
+            decimal cgst, sgst, parvana;
+            DataTable typeTable = Database.Table(
+                "SELECT FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                new SqlParameter("@Id", typeId));
+            var tr = typeTable.Rows[0];
+            if (key == "ota" || key == "gale")
+            {
+                cgst = Math.Round(baseAmount * 9m / 100m, 2);
+                sgst = cgst;
+                object configuredFee = Database.Scalar(
+                    "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
+                if (configuredFee == null || configuredFee == DBNull.Value)
+                    throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
+                parvana = Convert.ToDecimal(configuredFee);
+            }
+            else if (key == "receipt" || key == "pheri parvana" || key == "feri parvana")
+            {
+                if (tr["FixedBaseAmount"] == DBNull.Value)
+                {
+                    cgst = 450m; sgst = 450m;
+                }
+                else
+                {
+                    decimal fixedBase = Convert.ToDecimal(tr["FixedBaseAmount"]);
+                    cgst = tr["FixedCGSTAmount"] == DBNull.Value ? 0m : Convert.ToDecimal(tr["FixedCGSTAmount"]);
+                    sgst = tr["FixedSGSTAmount"] == DBNull.Value ? 0m : Convert.ToDecimal(tr["FixedSGSTAmount"]);
+                    if (cgst == 0m || sgst == 0m) { lblMessage.Text = "Feri Parvana pricing is incomplete."; return; }
+                    bool admin = Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin";
+                    if (!admin && baseAmount != fixedBase)
+                    {
+                        lblMessage.Text = "Base amount is fixed for Feri Parvana.";
+                        return;
+                    }
+                    if (admin && baseAmount != fixedBase && string.IsNullOrWhiteSpace(txtOverrideReason.Text))
+                    {
+                        lblMessage.Text = "Enter a reason before changing the fixed Feri Parvana base amount.";
+                        return;
+                    }
+                }
+                parvana = 0m;
+            }
+            else
+            {
+                var gstRows = Database.Table(
+                    @"SELECT TOP 1 CGSTPercent,SGSTPercent,ParvanaFeeAmount FROM GSTConfiguration
+                      WHERE (MarketId=@MarketId OR MarketId IS NULL)
+                        AND EffectiveFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                        AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
+                      ORDER BY MarketId DESC,EffectiveFrom DESC",
+                    new SqlParameter("@MarketId", marketId)).Rows;
+                if (gstRows.Count == 0) { lblMessage.Text = "No active GST configuration found."; return; }
+                cgst = Math.Round(baseAmount * Convert.ToDecimal(gstRows[0]["CGSTPercent"]) / 100m, 2);
+                sgst = Math.Round(baseAmount * Convert.ToDecimal(gstRows[0]["SGSTPercent"]) / 100m, 2);
+                parvana = Convert.ToDecimal(gstRows[0]["ParvanaFeeAmount"]);
+            }
+            decimal total = baseAmount + cgst + sgst + parvana;
+
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                try
+                {
+                    int customerId;
+                    using (var find = new SqlCommand("SELECT CustomerId FROM Customers WHERE MobileNumber=@Mobile", connection, transaction))
+                    {
+                        find.Parameters.AddWithValue("@Mobile", digits);
+                        object found = find.ExecuteScalar();
+                        if (found != null)
+                        {
+                            customerId = Convert.ToInt32(found);
+                            using (var update = new SqlCommand("UPDATE Customers SET FullName=@Name,Email=COALESCE(Email,Email) WHERE CustomerId=@Id", connection, transaction))
+                            { update.Parameters.AddWithValue("@Name", txtCustomer.Text.Trim()); update.Parameters.AddWithValue("@Id", customerId); update.ExecuteNonQuery(); }
+                        }
+                        else
+                        {
+                            using (var insert = new SqlCommand(
+                                "INSERT INTO Customers(MobileNumber,FullName) OUTPUT INSERTED.CustomerId VALUES(@Mobile,@Name)",
+                                connection, transaction))
+                            { insert.Parameters.AddWithValue("@Mobile", digits); insert.Parameters.AddWithValue("@Name", txtCustomer.Text.Trim()); customerId = Convert.ToInt32(insert.ExecuteScalar()); }
+                        }
+                    }
+
+                    int propertyId;
+                    string otaGale = pnlFeri.Visible
+                        ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant()
+                        : txtProperty.Text.Trim();
+                    using (var findProperty = new SqlCommand(
+                        "SELECT PropertyId FROM PropertyDetails WHERE MarketId=@MarketId AND OtaGaleNo=@No", connection, transaction))
+                    {
+                        findProperty.Parameters.AddWithValue("@MarketId", marketId);
+                        findProperty.Parameters.AddWithValue("@No", otaGale);
+                        object found = findProperty.ExecuteScalar();
+                        if (found != null) propertyId = Convert.ToInt32(found);
+                        else
+                        {
+                            using (var insertProperty = new SqlCommand(
+                                @"INSERT INTO PropertyDetails(CustomerId,MarketId,OtaGaleNo) OUTPUT INSERTED.PropertyId
+                                  VALUES(@CustomerId,@MarketId,@No)",
+                                connection, transaction))
+                            { insertProperty.Parameters.AddWithValue("@CustomerId", customerId); insertProperty.Parameters.AddWithValue("@MarketId", marketId); insertProperty.Parameters.AddWithValue("@No", otaGale); propertyId = Convert.ToInt32(insertProperty.ExecuteScalar()); }
+                        }
+                    }
+
+                    var now = DateTime.Now;
+                    int startYear = now.Month >= 4 ? now.Year : now.Year - 1;
+                    string fy = startYear + "-" + ((startYear + 1) % 100).ToString("00");
+                    var paymentMode = ddlPaymentMode.SelectedValue;
+                    string receiptNumber;
+                    if (paymentMode == "Cash")
+                    {
+                        using (var seq = new SqlCommand(
+                            @"SELECT LastNumber FROM ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
+                              WHERE MarketId=@MarketId AND FinancialYear=@FY",
+                            connection, transaction))
+                        {
+                            seq.Parameters.AddWithValue("@MarketId", marketId);
+                            seq.Parameters.AddWithValue("@FY", fy);
+                            object last = seq.ExecuteScalar();
+                            int nextNumber;
+                            if (last == null)
+                            {
+                                using (var insertSeq = new SqlCommand(
+                                    "INSERT INTO ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@MarketId,@FY,1)",
+                                    connection, transaction))
+                                { insertSeq.Parameters.AddWithValue("@MarketId", marketId); insertSeq.Parameters.AddWithValue("@FY", fy); insertSeq.ExecuteNonQuery(); }
+                                nextNumber = 1;
+                            }
+                            else
+                            {
+                                nextNumber = Convert.ToInt32(last) + 1;
+                                using (var updateSeq = new SqlCommand(
+                                    "UPDATE ReceiptSequences SET LastNumber=@Next WHERE MarketId=@MarketId AND FinancialYear=@FY",
+                                    connection, transaction))
+                                { updateSeq.Parameters.AddWithValue("@Next", nextNumber); updateSeq.Parameters.AddWithValue("@MarketId", marketId); updateSeq.Parameters.AddWithValue("@FY", fy); updateSeq.ExecuteNonQuery(); }
+                            }
+                            receiptNumber = fy + "-" + nextNumber.ToString("0000");
+                        }
+                    }
+                    else receiptNumber = "PENDING-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
+
+                    long permitId = 0;
+                    if (pnlFeri.Visible)
+                    {
+                        using (var permit = new SqlCommand(
+                            @"INSERT INTO FeriParvanaPermits(CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
+                              OUTPUT INSERTED.PermitId
+                              VALUES(@CustomerId,@MarketId,@BusinessType,@DateFrom,@DateTo,@PermitDate,'Active')",
+                            connection, transaction))
+                        {
+                            permit.Parameters.AddWithValue("@CustomerId", customerId);
+                            permit.Parameters.AddWithValue("@MarketId", marketId);
+                            permit.Parameters.AddWithValue("@BusinessType", txtBusinessType.Text.Trim());
+                            permit.Parameters.AddWithValue("@DateFrom", DateTime.Parse(txtDateFrom.Text));
+                            permit.Parameters.AddWithValue("@DateTo", DateTime.Parse(txtDateFrom.Text).AddYears(1).AddDays(-1));
+                            permit.Parameters.AddWithValue("@PermitDate", now);
+                            permitId = Convert.ToInt64(permit.ExecuteScalar());
+                        }
+                    }
+
+                    long receiptId;
+                    using (var insertReceipt = new SqlCommand(
+                        @"INSERT INTO Receipts
+                          (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
+                           BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
+                           AmountInWords,PaymentMode,Status,FeriParvanaPermitId,ApplicantAddress)
+                          OUTPUT INSERTED.ReceiptId
+                          VALUES
+                          (@Number,@MarketId,@TypeId,@CustomerId,@PropertyId,@UserId,SYSUTCDATETIME(),@FY,
+                           @Base,@Reason,@CGST,@SGST,@Parvana,@Total,@Words,@Mode,@Status,@PermitId,@Address)",
+                        connection, transaction))
+                    {
+                        insertReceipt.Parameters.AddWithValue("@Number", receiptNumber);
+                        insertReceipt.Parameters.AddWithValue("@MarketId", marketId);
+                        insertReceipt.Parameters.AddWithValue("@TypeId", typeId);
+                        insertReceipt.Parameters.AddWithValue("@CustomerId", customerId);
+                        insertReceipt.Parameters.AddWithValue("@PropertyId", propertyId);
+                        insertReceipt.Parameters.AddWithValue("@UserId", Security.CurrentUserId());
+                        insertReceipt.Parameters.AddWithValue("@FY", fy);
+                        insertReceipt.Parameters.AddWithValue("@Base", baseAmount);
+                        insertReceipt.Parameters.AddWithValue("@Reason", string.IsNullOrEmpty(txtOverrideReason.Text) ? (object)DBNull.Value : txtOverrideReason.Text.Trim());
+                        insertReceipt.Parameters.AddWithValue("@CGST", cgst);
+                        insertReceipt.Parameters.AddWithValue("@SGST", sgst);
+                        insertReceipt.Parameters.AddWithValue("@Parvana", parvana);
+                        insertReceipt.Parameters.AddWithValue("@Total", total);
+                        insertReceipt.Parameters.AddWithValue("@Words", AmountInWords(total));
+                        insertReceipt.Parameters.AddWithValue("@Mode", paymentMode);
+                        insertReceipt.Parameters.AddWithValue("@Status", paymentMode == "Cash" ? "Paid" : "Pending");
+                        insertReceipt.Parameters.AddWithValue("@PermitId", permitId == 0 ? (object)DBNull.Value : permitId);
+                        insertReceipt.Parameters.AddWithValue("@Address", pnlFeri.Visible ? (object)txtAddress.Text.Trim() : DBNull.Value);
+                        receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
+                    }
+
+                    if (permitId != 0)
+                    {
+                        using (var detail = new SqlCommand(
+                            @"INSERT INTO ReceiptDetails(ReceiptId,AccountHeadId,Particulars,Amount)
+                              SELECT @ReceiptId,FixedAccountHeadId,@Particulars,@Base
+                              FROM ReceiptTypes WHERE ReceiptTypeId=@TypeId",
+                            connection, transaction))
+                        { detail.Parameters.AddWithValue("@ReceiptId", receiptId); detail.Parameters.AddWithValue("@TypeId", typeId); detail.Parameters.AddWithValue("@Particulars", txtParticulars.Text.Trim()); detail.Parameters.AddWithValue("@Base", baseAmount); detail.ExecuteNonQuery(); }
+                    }
+
+                    if (paymentMode != "Cash")
+                    {
+                        using (var payment = new SqlCommand(
+                            @"INSERT INTO Payments(ReceiptId,Gateway,TransactionId,Amount,Status)
+                              VALUES(@ReceiptId,'LOGONLY',@TransactionId,@Amount,'Pending')",
+                            connection, transaction))
+                        { payment.Parameters.AddWithValue("@ReceiptId", receiptId); payment.Parameters.AddWithValue("@TransactionId", receiptNumber); payment.Parameters.AddWithValue("@Amount", total); payment.ExecuteNonQuery(); }
+                    }
+
+                    using (var audit = new SqlCommand(
+                        @"INSERT INTO AuditLogs(UserId,Action,EntityType,EntityId,AfterJson,IPAddress)
+                          VALUES(@UserId,'CREATE','Receipt',@EntityId,@AfterJson,@Ip)",
+                        connection, transaction))
+                    { audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); audit.Parameters.AddWithValue("@EntityId", receiptId.ToString()); audit.Parameters.AddWithValue("@AfterJson", "{\"receiptNumber\":\"" + receiptNumber + "\"}"); audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? ""); audit.ExecuteNonQuery(); }
+
+                    transaction.Commit();
+                    if (paymentMode == "Cash")
+                        SendReceiptSms(receiptId, receiptNumber, total);
+                    pnlForm.Visible = false;
+                    pnlResult.Visible = true;
+                    ltReceiptNumber.Text = receiptNumber;
+                    ltResultDetails.Text = "<p>Base: ₹" + baseAmount.ToString("N2") + "<br/>CGST: ₹" + cgst.ToString("N2") +
+                        "<br/>SGST: ₹" + sgst.ToString("N2") + "<br/>Fee: ₹" + parvana.ToString("N2") +
+                        "<br/><strong>Total: ₹" + total.ToString("N2") + "</strong></p>";
+
+                    if (paymentMode == "Razorpay")
+                    {
+                        try
+                        {
+                            string keyId = ConfigurationManager.AppSettings["Razorpay:KeyId"];
+                            var gateway = RazorpayGateway.CreateOrder(receiptId, total, receiptNumber);
+                            hdnRazorpayOrderId.Value = gateway.OrderId;
+                            Database.Execute(
+                                "UPDATE Payments SET Gateway='RAZORPAY',TransactionId=@OrderId,Status='Pending',GatewayResponseJson=@ResponseJson WHERE ReceiptId=@ReceiptId",
+                                new SqlParameter("@OrderId", gateway.OrderId),
+                                new SqlParameter("@ResponseJson", gateway.ResponseJson),
+                                new SqlParameter("@ReceiptId", receiptId));
+                            ltResultDetails.Text += "<p><strong>Complete the Razorpay payment in the opened gateway window.</strong></p>";
+                            System.Web.UI.ScriptManager.RegisterStartupScript(
+                                this,
+                                GetType(),
+                                "openRazorpay",
+                                "function openRazorpayCheckout(){if(typeof Razorpay==='undefined'){alert('Razorpay checkout could not load.');return;}var options={key:" +
+                                JavaScriptString(keyId) + ",order_id:" + JavaScriptString(gateway.OrderId) +
+                                ",name:'Mandai System',description:" + JavaScriptString("Receipt " + receiptNumber) +
+                                ",handler:function(response){document.getElementById('" + hdnRazorpayPaymentId.ClientID +
+                                "').value=response.razorpay_payment_id;document.getElementById('" + hdnRazorpaySignature.ClientID +
+                                "').value=response.razorpay_signature;document.getElementById('" + hdnRazorpayOrderId.ClientID +
+                                "').value=response.razorpay_order_id||" + JavaScriptString(gateway.OrderId) +
+                                ";__doPostBack('" + btnVerifyRazorpay.UniqueID + "','');},modal:{ondismiss:function(){document.getElementById('" +
+                                hdnRazorpayCancelled.ClientID + "').value='1';__doPostBack('" + btnCancelRazorpay.UniqueID + "','');}}};var rzp=new Razorpay(options);rzp.open();}if(window.openRazorpayCheckout){openRazorpayCheckout();}",
+                                true);
+                        }
+                        catch (Exception gatewayError)
+                        {
+                            DeleteRazorpayAttempt(receiptId);
+                            lblMessage.CssClass = "error";
+                            lblMessage.Text = "Receipt created, but Razorpay could not open: " + gatewayError.Message;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    transaction.Rollback();
+                    lblMessage.Text = "Could not create receipt: " + ex.Message;
+                }
+            }
+        }
+
+        protected void btnNew_Click(object sender, EventArgs e) { Response.Redirect("~/NewReceipt.aspx"); }
+
+        void SendReceiptSms(long receiptId, string receiptNumber, decimal knownTotal)
+        {
+            string mode = ConfigurationManager.AppSettings["Sms:Mode"] ?? "LogOnly";
+            if (!mode.Equals("Live", StringComparison.OrdinalIgnoreCase)) return;
+            var data = Database.Table(
+                @"SELECT c.MobileNumber,COALESCE(r.TotalAmount,@KnownTotal) AS TotalAmount
+                  FROM Receipts r INNER JOIN Customers c ON c.CustomerId=r.CustomerId
+                  WHERE r.ReceiptId=@ReceiptId",
+                new SqlParameter("@ReceiptId", receiptId),
+                new SqlParameter("@KnownTotal", knownTotal));
+            if (data.Rows.Count == 0) return;
+            string mobile = Convert.ToString(data.Rows[0]["MobileNumber"]);
+            decimal total = Convert.ToDecimal(data.Rows[0]["TotalAmount"]);
+            SmsGateway.SendAcl(
+                mobile,
+                "Your Mandai receipt " + receiptNumber + " for Rs." + total.ToString("N2") +
+                " has been generated successfully.");
+        }
+
+        protected void btnCancelRazorpay_Click(object sender, EventArgs e)
+        {
+            DeleteRazorpayAttempt(hdnRazorpayOrderId.Value);
+            hdnRazorpayCancelled.Value = "1";
+            lblMessage.CssClass = "error";
+            lblMessage.Text = "Razorpay payment was cancelled or dismissed. No transaction was saved.";
+            pnlForm.Visible = true;
+        }
+
+        void DeleteRazorpayAttempt(string orderId)
+        {
+            if (string.IsNullOrEmpty(orderId)) return;
+            object receiptId = Database.Scalar(
+                "SELECT TOP 1 ReceiptId FROM Payments WHERE TransactionId=@OrderId",
+                new SqlParameter("@OrderId", orderId));
+            if (receiptId == null) return;
+            Database.Execute("DELETE FROM Payments WHERE ReceiptId=@ReceiptId",
+                new SqlParameter("@ReceiptId", receiptId));
+            Database.Execute("DELETE FROM Receipts WHERE ReceiptId=@ReceiptId",
+                new SqlParameter("@ReceiptId", receiptId));
+        }
+
+        void DeleteRazorpayAttempt(long receiptId)
+        {
+            Database.Execute("DELETE FROM Payments WHERE ReceiptId=@ReceiptId",
+                new SqlParameter("@ReceiptId", receiptId));
+            Database.Execute("DELETE FROM Receipts WHERE ReceiptId=@ReceiptId",
+                new SqlParameter("@ReceiptId", receiptId));
+        }
+
+        protected void btnVerifyRazorpay_Click(object sender, EventArgs e)
+        {
+            var orderId = hdnRazorpayOrderId.Value;
+            var paymentId = hdnRazorpayPaymentId.Value;
+            var signature = hdnRazorpaySignature.Value;
+            if (string.IsNullOrEmpty(orderId) || string.IsNullOrEmpty(paymentId) || string.IsNullOrEmpty(signature))
+            {
+                DeleteRazorpayAttempt(orderId);
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Razorpay verification details are incomplete.";
+                return;
+            }
+
+            if (!RazorpayGateway.VerifySignature(orderId, paymentId, signature))
+            {
+                DeleteRazorpayAttempt(orderId);
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Razorpay payment verification failed.";
+                return;
+            }
+
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                try
+                {
+                    long receiptId;
+                    int marketId;
+                    string financialYear;
+                    using (var find = new SqlCommand(
+                        @"SELECT TOP 1 r.ReceiptId,r.MarketId,r.FinancialYear
+                          FROM Payments p INNER JOIN Receipts r ON r.ReceiptId=p.ReceiptId
+                          WHERE p.TransactionId=@OrderId",
+                        connection, transaction))
+                    {
+                        find.Parameters.AddWithValue("@OrderId", orderId);
+                        using (var reader = find.ExecuteReader())
+                        {
+                            if (!reader.Read())
+                            {
+                                reader.Close();
+                                transaction.Rollback();
+                                lblMessage.Text = "Payment does not match any receipt.";
+                                return;
+                            }
+                            receiptId = Convert.ToInt64(reader["ReceiptId"]);
+                            marketId = Convert.ToInt32(reader["MarketId"]);
+                            financialYear = Convert.ToString(reader["FinancialYear"]);
+                            reader.Close();
+                        }
+                    }
+
+                    int nextNumber;
+                    using (var seq = new SqlCommand(
+                        @"SELECT LastNumber FROM ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
+                          WHERE MarketId=@MarketId AND FinancialYear=@FY",
+                        connection, transaction))
+                    {
+                        seq.Parameters.AddWithValue("@MarketId", marketId);
+                        seq.Parameters.AddWithValue("@FY", financialYear);
+                        object last = seq.ExecuteScalar();
+                        nextNumber = last == null ? 1 : Convert.ToInt32(last) + 1;
+                        if (last == null)
+                        {
+                            using (var insertSeq = new SqlCommand(
+                                "INSERT INTO ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@MarketId,@FY,@Next)",
+                                connection, transaction))
+                            {
+                                insertSeq.Parameters.AddWithValue("@MarketId", marketId);
+                                insertSeq.Parameters.AddWithValue("@FY", financialYear);
+                                insertSeq.Parameters.AddWithValue("@Next", nextNumber);
+                                insertSeq.ExecuteNonQuery();
+                            }
+                        }
+                        else
+                        {
+                            using (var updateSeq = new SqlCommand(
+                                "UPDATE ReceiptSequences SET LastNumber=@Next WHERE MarketId=@MarketId AND FinancialYear=@FY",
+                                connection, transaction))
+                            {
+                                updateSeq.Parameters.AddWithValue("@Next", nextNumber);
+                                updateSeq.Parameters.AddWithValue("@MarketId", marketId);
+                                updateSeq.Parameters.AddWithValue("@FY", financialYear);
+                                updateSeq.ExecuteNonQuery();
+                            }
+                        }
+                    }
+
+                    string finalNumber = financialYear + "-" + nextNumber.ToString("0000");
+                    using (var updateReceipt = new SqlCommand(
+                        "UPDATE Receipts SET ReceiptNumber=@Number,Status='Paid',UpdatedAt=SYSUTCDATETIME() WHERE ReceiptId=@ReceiptId",
+                        connection, transaction))
+                    {
+                        updateReceipt.Parameters.AddWithValue("@Number", finalNumber);
+                        updateReceipt.Parameters.AddWithValue("@ReceiptId", receiptId);
+                        updateReceipt.ExecuteNonQuery();
+                    }
+                    using (var updatePayment = new SqlCommand(
+                        @"UPDATE Payments SET Status='Success',TransactionId=@OrderId,
+                          GatewayResponseJson=COALESCE(GatewayResponseJson,'') + @PaymentInfo,ConfirmedAt=SYSUTCDATETIME()
+                          WHERE ReceiptId=@ReceiptId",
+                        connection, transaction))
+                    {
+                        updatePayment.Parameters.AddWithValue("@OrderId", orderId);
+                        updatePayment.Parameters.AddWithValue("@PaymentInfo", "{\"razorpayPaymentId\":\"" + paymentId + "\"}");
+                        updatePayment.Parameters.AddWithValue("@ReceiptId", receiptId);
+                        updatePayment.ExecuteNonQuery();
+                    }
+                    using (var audit = new SqlCommand(
+                        @"INSERT INTO AuditLogs(UserId,Action,EntityType,EntityId,BeforeJson,AfterJson,IPAddress)
+                          VALUES(@UserId,'PAYMENT_SUCCESS','Receipt',@EntityId,'{""status"":""Pending""}','{""status"":""Paid""}',@Ip)",
+                        connection, transaction))
+                    {
+                        audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId());
+                        audit.Parameters.AddWithValue("@EntityId", receiptId.ToString());
+                        audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? "");
+                        audit.ExecuteNonQuery();
+                    }
+                    transaction.Commit();
+                    SendReceiptSms(receiptId, finalNumber, 0m);
+                    ltReceiptNumber.Text = finalNumber;
+                    lblMessage.CssClass = "success";
+                    lblMessage.Text = "Razorpay payment verified successfully.";
+                }
+                catch (Exception ex)
+                {
+                    transaction.Rollback();
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "Could not finalize Razorpay payment: " + ex.Message;
+                }
+            }
+        }
+
+        static string JavaScriptString(string value)
+        {
+            return "'" + (value ?? "").Replace("\\", "\\\\").Replace("'", "\\'").Replace("\r", "").Replace("\n", "\\n") + "'";
+        }
+
+        static string AmountInWords(decimal amount)
+        {
+            long rupees = (long)Math.Floor(amount);
+            int paise = (int)Math.Round((amount - rupees) * 100m);
+            return NumberWords(rupees) + " Rupees" + (paise > 0 ? " and " + NumberWords(paise) + " Paise" : "") + " Only";
+        }
+
+        static string NumberWords(long number)
+        {
+            if (number == 0) return "Zero";
+            string[] units = { "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen" };
+            string[] tens = { "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety" };
+            Func<long, string> two = n => n < 20 ? units[n] : tens[n / 10] + (n % 10 == 0 ? "" : " " + units[n % 10]);
+            Func<long, string> three = n => n < 100 ? two(n) : units[n / 100] + " Hundred" + (n % 100 == 0 ? "" : " " + two(n % 100));
+            string words = "";
+            if (number >= 10000000) { words += three(number / 10000000) + " Crore "; number %= 10000000; }
+            if (number >= 100000) { words += three(number / 100000) + " Lakh "; number %= 100000; }
+            if (number >= 1000) { words += three(number / 1000) + " Thousand "; number %= 1000; }
+            if (number >= 100) words += three(number);
+            else if (number > 0) words += (words.Length == 0 ? "" : " ") + two(number);
+            return words.Trim();
+        }
+    }
+}

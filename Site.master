@@ -1,0 +1,82 @@
+<%@ Master Language="C#" AutoEventWireup="true" CodeBehind="Site.master.cs" Inherits="MandaiSystem.Site" %>
+<!DOCTYPE html>
+<html lang="en">
+<head runat="server">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mandai Receipt &amp; Audit System</title>
+    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>" />
+    <asp:ContentPlaceHolder ID="HeadContent" runat="server" />
+</head>
+<body>
+    <form id="form1" runat="server">
+        <div class="layout">
+            <aside class="sidebar">
+                <div class="brand">
+                    <strong>MANDAI SYSTEM</strong>
+                    <span>Receipt &amp; Audit Management</span>
+                </div>
+                <nav>
+                    <asp:HyperLink runat="server" NavigateUrl="~/Dashboard.aspx" Text="Dashboard" />
+                    <asp:HyperLink runat="server" NavigateUrl="~/NewReceipt.aspx" Text="Receipt" />
+                    <asp:HyperLink runat="server" NavigateUrl="~/Receipts.aspx" Text="Receipts" />
+                    <asp:Panel runat="server" ID="AdminNav">
+                        <asp:HyperLink runat="server" NavigateUrl="~/AuditLogs.aspx" Text="Audit Logs" />
+                    </asp:Panel>
+                    <asp:HyperLink runat="server" NavigateUrl="~/Customers.aspx" Text="Customers" />
+                    <asp:HyperLink runat="server" NavigateUrl="~/Reports.aspx" Text="Reports" />
+                    <asp:Panel runat="server" ID="MasterNav">
+                        <div class="master-entry">
+                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=employees" Text="Master" />
+                            <button type="button" id="masterToggle" class="master-toggle" aria-expanded="false" aria-controls="masterSubmenu" onclick="toggleMasterMenu(this);return false;">
+                                <span aria-hidden="true">+</span>
+                            </button>
+                        </div>
+                        <div id="masterSubmenu" class="master-submenu">
+                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=employees" Text="Employees" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=markets" Text="Markets" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=types" Text="Receipt Types" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=gst" Text="GST Configuration" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=ota-gale-fee" Text="OTA/Gale Parvana Fee" />
+                        </div>
+                    </asp:Panel>
+                </nav>
+                <div class="user-box">
+                    <strong><asp:Literal runat="server" ID="ltUserName" /></strong>
+                    <span><asp:Literal runat="server" ID="ltRole" /></span>
+                    <asp:LinkButton runat="server" ID="lnkLogout" CssClass="logout" Text="Sign out" OnClick="lnkLogout_Click" />
+                </div>
+            </aside>
+            <main class="content">
+                <asp:ContentPlaceHolder ID="MainContent" runat="server" />
+            </main>
+        </div>
+    </form>
+</body>
+<script type="text/javascript">
+function toggleMasterMenu(button) {
+    var menu = document.getElementById('masterSubmenu');
+    if (!menu) return;
+    var open = menu.classList.toggle('open');
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    button.querySelector('span').textContent = open ? '-' : '+';
+}
+function closeMasterMenu() {
+    var menu = document.getElementById('masterSubmenu');
+    var button = document.getElementById('masterToggle');
+    if (menu) menu.classList.remove('open');
+    if (button) {
+        button.setAttribute('aria-expanded','false');
+        var symbol = button.querySelector('span');
+        if (symbol) symbol.textContent = '+';
+    }
+}
+document.addEventListener('DOMContentLoaded', function () {
+    var submenu = document.getElementById('masterSubmenu');
+    if (!submenu) return;
+    for (var i = 0; i < submenu.querySelectorAll('a').length; i++) {
+        submenu.querySelectorAll('a')[i].addEventListener('click', closeMasterMenu);
+    }
+});
+</script>
+</html>
