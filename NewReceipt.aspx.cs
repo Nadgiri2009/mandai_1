@@ -178,13 +178,13 @@ namespace MandaiSystem
             ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
                 "<div class=\"field receipt-amount-field\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:0.####}\" data-sgst-rate=\"{2:0.####}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
-                "<label>CGST</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6:N2}</span></output></div>" +
+                "<label>CGST</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
-                "<div class=\"field receipt-amount-field\"><label>SGST</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7:N2}</span></output></div>" +
+                "<div class=\"field receipt-amount-field\"><label>SGST</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
-                "<div class=\"field receipt-amount-field\"><label>Fee</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"fee\" aria-live=\"polite\">{8:N2}</span></output></div>" +
+                "<div class=\"field receipt-amount-field\"><label>Fee</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"fee\" aria-live=\"polite\">{8:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">=</span>" +
-                "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Total</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
+                "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Total</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
                 calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana, cgst, sgst, parvana, total);
         }
 

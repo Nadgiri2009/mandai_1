@@ -43,13 +43,13 @@
             </asp:DropDownList>
         </div>
         <div style="margin-top:16px"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Generate Receipt" OnClick="btnCreate_Click" /></div>
-        <asp:HiddenField runat="server" ID="hdnRazorpayPaymentId" />
-        <asp:HiddenField runat="server" ID="hdnRazorpaySignature" />
-        <asp:HiddenField runat="server" ID="hdnRazorpayOrderId" />
-        <asp:HiddenField runat="server" ID="hdnRazorpayCancelled" />
-        <asp:Button runat="server" ID="btnVerifyRazorpay" Visible="false" OnClick="btnVerifyRazorpay_Click" />
-        <asp:Button runat="server" ID="btnCancelRazorpay" Visible="false" OnClick="btnCancelRazorpay_Click" />
     </asp:Panel>
+    <asp:HiddenField runat="server" ID="hdnRazorpayPaymentId" />
+    <asp:HiddenField runat="server" ID="hdnRazorpaySignature" />
+    <asp:HiddenField runat="server" ID="hdnRazorpayOrderId" />
+    <asp:HiddenField runat="server" ID="hdnRazorpayCancelled" />
+    <asp:Button runat="server" ID="btnVerifyRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnVerifyRazorpay_Click" />
+    <asp:Button runat="server" ID="btnCancelRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnCancelRazorpay_Click" />
     <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card print-receipt">
         <h2>Receipt Generated</h2>
         <p><strong><asp:Literal runat="server" ID="ltReceiptNumber" /></strong></p>

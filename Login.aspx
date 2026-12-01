@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sign in - Mandai System</title>
-    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>" />
+    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>?v=20261201-3" />
     <style>
         body { background:#edf3f6; }
         .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }

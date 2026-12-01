@@ -41,6 +41,7 @@ h1,h2,h3 { margin-top:0; }
 .button { min-height:44px; padding:9px 16px; border:0; border-radius:5px; background:linear-gradient(110deg,#a34a84,#3b0d50); color:#fff; cursor:pointer; font-weight:600; }
 .button.secondary { border:1px solid #334155; background:#fff; color:#334155; }
 .button:disabled { opacity:.55; cursor:not-allowed; }
+.postback-trigger { display:none !important; }
 .toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
 .toolbar > .field { flex:1 1 165px; min-width:0; }
 .toolbar > .button { flex:0 0 auto; }
