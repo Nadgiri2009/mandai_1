@@ -190,6 +190,7 @@ namespace MandaiSystem
                 new SqlParameter("@Id", typeId)));
             string key = (typeName ?? "").Trim().ToLowerInvariant();
             decimal cgst, sgst, parvana;
+            string overrideReason = null;
             DataTable typeTable = Database.Table(
                 "SELECT FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
                 new SqlParameter("@Id", typeId));
@@ -222,11 +223,8 @@ namespace MandaiSystem
                         lblMessage.Text = "Base amount is fixed for Feri Parvana.";
                         return;
                     }
-                    if (admin && baseAmount != fixedBase && string.IsNullOrWhiteSpace(txtOverrideReason.Text))
-                    {
-                        lblMessage.Text = "Enter a reason before changing the fixed Feri Parvana base amount.";
-                        return;
-                    }
+                    if (admin && baseAmount != fixedBase)
+                        overrideReason = "Admin override";
                 }
                 parvana = 0m;
             }
@@ -369,7 +367,7 @@ namespace MandaiSystem
                         insertReceipt.Parameters.AddWithValue("@UserId", Security.CurrentUserId());
                         insertReceipt.Parameters.AddWithValue("@FY", fy);
                         insertReceipt.Parameters.AddWithValue("@Base", baseAmount);
-                        insertReceipt.Parameters.AddWithValue("@Reason", string.IsNullOrEmpty(txtOverrideReason.Text) ? (object)DBNull.Value : txtOverrideReason.Text.Trim());
+                        insertReceipt.Parameters.AddWithValue("@Reason", (object)overrideReason ?? DBNull.Value);
                         insertReceipt.Parameters.AddWithValue("@CGST", cgst);
                         insertReceipt.Parameters.AddWithValue("@SGST", sgst);
                         insertReceipt.Parameters.AddWithValue("@Parvana", parvana);

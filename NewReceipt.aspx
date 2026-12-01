@@ -18,7 +18,6 @@
             <div class="field"><label>Customer Mobile Number</label><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></div>
             <div class="field"><label>Customer Name</label><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></div>
             <div class="field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
-            <div class="field"><label>Base Amount Override Reason</label><asp:TextBox runat="server" ID="txtOverrideReason" CssClass="input" /></div>
         </div>
         <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card">
             <h2>Feri Parvana Details</h2>

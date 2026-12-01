@@ -27,6 +27,7 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.Panel pnlOtaGaleFee;
         protected System.Web.UI.WebControls.TextBox txtOtaGaleFee;
         protected System.Web.UI.WebControls.Button btnSaveOtaGaleFee;
+        protected System.Web.UI.WebControls.GridView gvOtaGaleFeeHistory;
         protected System.Web.UI.WebControls.TextBox txtSgst;
         protected System.Web.UI.WebControls.DropDownList ddlGstMarket;
         protected System.Web.UI.WebControls.Button btnSaveEmployee;

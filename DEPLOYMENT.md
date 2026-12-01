@@ -16,9 +16,15 @@ This project uses one classic ASP.NET Web Forms application:
    to add the configurable OTA/Gale Parvana fee (initial value: ₹10).
 4. Set `<connectionStrings><add name="MandaiDb"... /></connectionStrings>` in
    `Web.config` for the production SQL Server.
+   Copy `Secrets.config.example` to `Secrets.config` beside `Web.config` and
+   enter provider values in that local file. `Secrets.config` is excluded from
+   source control; restrict its Windows file permissions to the IIS app-pool
+   identity and administrators.
 5. Grant the IIS application pool identity permission to execute queries against
    the database. Prefer a dedicated least-privilege SQL login for production.
 6. Bind HTTPS on the IIS site and enable URL redirection from HTTP.
+   Revoke and replace any provider credentials that were previously placed in
+   the tracked `Web.config`; do not reuse exposed values.
 7. Create the first administrator using `database/bootstrap_admin.sql`; pass
    the administrator's mobile as the `AdminMobile` SQLCMD variable. The initial
    display name is generic and can be changed in Master Management.
@@ -35,9 +41,12 @@ The layouts support portrait and landscape screens, touchscreen-sized controls,
 and narrow phone/tablet widths. Receipt printing uses the browser's print dialog;
 test the target thermal printer's paper width and scaling before rollout.
 
-Before live use, override `Sms:Mode=LogOnly` with the live SMS provider mode in
-protected deployment configuration: LogOnly is development-only and displays
-the OTP on screen. Configure SMS and Razorpay credentials outside source control.
+For live OTP delivery, set `Sms:Mode` to `Live` in `Secrets.config` and provide
+the ACL app ID, user ID, password, sender ID, and approved DLT template ID.
+`LogOnly` is development-only and displays the OTP on screen. For Razorpay,
+provide the rotated Key ID and Key Secret in the same file. Set
+`Receipts:PublicBaseUrl` to the public HTTPS site URL for receipt PDF links.
+Never commit `Secrets.config`; use the deployment secret store where available.
 
 The application requires no separate frontend host, API service, Node.js process,
 ASP.NET Core hosting bundle, or reverse proxy for application routing.

@@ -30,10 +30,24 @@
         <h2>OTA/Gale Parvana Fee</h2>
         <p class="muted">Applied to every OTA/Gale receipt, regardless of employee or market.</p>
         <div class="field fee-field">
-            <label>Parvana Fee (₹)</label>
+            <label>Parvana Fee (INR)</label>
             <asp:TextBox runat="server" ID="txtOtaGaleFee" CssClass="input" TextMode="Number" min="0" step="0.01" />
         </div>
         <asp:Button runat="server" ID="btnSaveOtaGaleFee" CssClass="button" Text="Save Fee" OnClick="btnSaveOtaGaleFee_Click" />
+        <div class="fee-history">
+            <h3>Fee Change History</h3>
+            <div class="table-wrap">
+                <asp:GridView runat="server" ID="gvOtaGaleFeeHistory" AutoGenerateColumns="false" EmptyDataText="No fee changes have been recorded yet.">
+                    <Columns>
+                        <asp:BoundField DataField="SerialNumber" HeaderText="Sr. No." />
+                        <asp:BoundField DataField="ChangedAt" HeaderText="Changed At (UTC)" DataFormatString="{0:dd-MM-yyyy HH:mm}" />
+                        <asp:BoundField DataField="PreviousFeeAmount" HeaderText="Previous Amount (INR)" DataFormatString="{0:N2}" />
+                        <asp:BoundField DataField="NewFeeAmount" HeaderText="New Amount (INR)" DataFormatString="{0:N2}" />
+                        <asp:BoundField DataField="ChangedByName" HeaderText="Changed By" />
+                    </Columns>
+                </asp:GridView>
+            </div>
+        </div>
     </asp:Panel>
     <asp:Panel runat="server" ID="pnlTypes" Visible="false" CssClass="card">
         <h2>Receipt Types</h2>

@@ -78,6 +78,7 @@
     <Content Include="Site.master" />
     <Content Include="Styles\site.css" />
     <Content Include="Web.config" />
+    <Content Include="Secrets.config.example" />
   </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.CSharp.targets" />
   <Import Project="$(VSToolsPath)\WebApplications\Microsoft.WebApplication.targets" Condition="Exists('$(VSToolsPath)\WebApplications\Microsoft.WebApplication.targets')" />

@@ -12,7 +12,14 @@
 *.ldf
 .vs/
 
-# Local configuration and secrets
+# Local configuration and secrets. Keep only example templates in Git.
+/Secrets.config
+**/[Ss]ecrets.config
+**/[Ss]ecrets.*.config
+**/*.secret
+**/*.secrets
+**/*.credentials
+**/*.credentials.*
 **/appsettings.json
 **/appsettings.*.json
 !**/appsettings.example.json
