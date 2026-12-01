@@ -17,9 +17,12 @@
             </asp:Panel>
             <div class="field"><label>Customer Mobile Number</label><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></div>
             <div class="field"><label>Customer Name</label><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></div>
-            <div class="field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
         </div>
-        <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card">
+        <div class="receipt-amount-row">
+            <div class="field receipt-base-field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
+            <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
+        </div>
+        <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card receipt-details-section">
             <h2>Feri Parvana Details</h2>
             <div class="grid">
                 <div class="field"><label>Applicant Address</label><asp:TextBox runat="server" ID="txtAddress" CssClass="textarea" TextMode="MultiLine" /></div>
@@ -32,7 +35,6 @@
                 <div class="field"><label>Particulars</label><asp:TextBox runat="server" ID="txtParticulars" CssClass="input" Text="Feri Parvana Fee" /></div>
             </div>
         </asp:Panel>
-        <asp:Literal runat="server" ID="ltBreakdown" />
         <div class="field" style="max-width:320px;margin-top:12px">
             <label>Payment Mode</label>
             <asp:DropDownList runat="server" ID="ddlPaymentMode" CssClass="select">
@@ -56,4 +58,49 @@
         <asp:HyperLink runat="server" ID="hlDownloadPdf" CssClass="button secondary" Text="Download PDF" Visible="false" />
         <asp:Button runat="server" ID="btnNew" CssClass="button secondary" Text="New Receipt" OnClick="btnNew_Click" />
     </asp:Panel>
+    <script type="text/javascript">
+        (function () {
+            var amountInput = document.getElementById('<%= txtBaseAmount.ClientID %>');
+            var amountRow = document.querySelector('.receipt-amount-row');
+            var calculation = amountRow && amountRow.querySelector('[data-calculation-mode]');
+            if (!amountInput || !amountRow || !calculation) return;
+
+            function setAmount(name, value) {
+                var target = amountRow.querySelector('[data-breakdown-value="' + name + '"]');
+                if (target) target.textContent = value;
+            }
+
+            function formatAmount(value) {
+                return value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            }
+
+            function updateBreakdown() {
+                var baseAmount = Number((amountInput.value || '').replace(/,/g, ''));
+                if (!isFinite(baseAmount) || baseAmount <= 0) {
+                    setAmount('cgst', '-');
+                    setAmount('sgst', '-');
+                    setAmount('fee', '-');
+                    setAmount('total', '-');
+                    return;
+                }
+
+                var fixed = calculation.getAttribute('data-calculation-mode') === 'fixed';
+                var cgst = fixed
+                    ? Number(calculation.getAttribute('data-fixed-cgst'))
+                    : Math.round(baseAmount * Number(calculation.getAttribute('data-cgst-rate'))) / 100;
+                var sgst = fixed
+                    ? Number(calculation.getAttribute('data-fixed-sgst'))
+                    : Math.round(baseAmount * Number(calculation.getAttribute('data-sgst-rate'))) / 100;
+                var fee = Number(calculation.getAttribute('data-fee'));
+
+                setAmount('cgst', formatAmount(cgst));
+                setAmount('sgst', formatAmount(sgst));
+                setAmount('fee', formatAmount(fee));
+                setAmount('total', formatAmount(baseAmount + cgst + sgst + fee));
+            }
+
+            amountInput.addEventListener('input', updateBreakdown);
+            updateBreakdown();
+        })();
+    </script>
 </asp:Content>

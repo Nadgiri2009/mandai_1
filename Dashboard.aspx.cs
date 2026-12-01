@@ -9,6 +9,9 @@ namespace MandaiSystem
     {
         protected void Page_Load(object sender, EventArgs e)
         {
+            Response.Cache.SetCacheability(System.Web.HttpCacheability.NoCache);
+            Response.Cache.SetNoStore();
+            Response.Cache.SetRevalidation(System.Web.HttpCacheRevalidation.AllCaches);
             if (IsPostBack) return;
             Security.RequireLogin();
             LoadDashboard();

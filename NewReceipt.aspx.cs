@@ -2,6 +2,7 @@ using System;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using System.Web.UI;
 
 namespace MandaiSystem
@@ -120,7 +121,8 @@ namespace MandaiSystem
         void UpdateBreakdownPreview()
         {
             decimal baseAmount;
-            if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0) return;
+            if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
+                baseAmount = 0m;
             int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
@@ -129,9 +131,13 @@ namespace MandaiSystem
             var row = typeTable.Rows[0];
             string key = Convert.ToString(row["TypeName"]).Trim().ToLowerInvariant();
             decimal cgst, sgst, parvana;
+            decimal cgstRate = 0m, sgstRate = 0m, fixedCgst = 0m, fixedSgst = 0m;
+            string calculationMode = "percent";
             if (key == "ota" || key == "gale")
             {
-                cgst = Math.Round(baseAmount * 9m / 100m, 2);
+                cgstRate = 9m;
+                sgstRate = 9m;
+                cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
                 sgst = cgst;
                 object configuredFee = Database.Scalar(
                     "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
@@ -141,12 +147,15 @@ namespace MandaiSystem
             }
             else if (key == "receipt" || key == "pheri parvana" || key == "feri parvana")
             {
+                calculationMode = "fixed";
                 if (row["FixedCGSTAmount"] != DBNull.Value && row["FixedSGSTAmount"] != DBNull.Value)
                 {
                     cgst = Convert.ToDecimal(row["FixedCGSTAmount"]);
                     sgst = Convert.ToDecimal(row["FixedSGSTAmount"]);
                 }
                 else { cgst = 450m; sgst = 450m; }
+                fixedCgst = cgst;
+                fixedSgst = sgst;
                 parvana = 0m;
             }
             else
@@ -159,14 +168,24 @@ namespace MandaiSystem
                       ORDER BY MarketId DESC,EffectiveFrom DESC",
                     new SqlParameter("@MarketId", marketId)).Rows;
                 if (gst.Count == 0) { lblMessage.Text = "No active GST configuration found."; return; }
-                cgst = Math.Round(baseAmount * Convert.ToDecimal(gst[0]["CGSTPercent"]) / 100m, 2);
-                sgst = Math.Round(baseAmount * Convert.ToDecimal(gst[0]["SGSTPercent"]) / 100m, 2);
+                cgstRate = Convert.ToDecimal(gst[0]["CGSTPercent"]);
+                sgstRate = Convert.ToDecimal(gst[0]["SGSTPercent"]);
+                cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
+                sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
                 parvana = Convert.ToDecimal(gst[0]["ParvanaFeeAmount"]);
             }
             var total = baseAmount + cgst + sgst + parvana;
-            ltBreakdown.Text = "<div class='card'><strong>Amount breakdown</strong><br/>CGST: ₹" +
-                cgst.ToString("N2") + " &nbsp; SGST: ₹" + sgst.ToString("N2") +
-                " &nbsp; Fee: ₹" + parvana.ToString("N2") + " &nbsp; Total: ₹" + total.ToString("N2") + "</div>";
+            ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
+                "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
+                "<div class=\"field receipt-amount-field\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:0.####}\" data-sgst-rate=\"{2:0.####}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
+                "<label>CGST</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6:N2}</span></output></div>" +
+                "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
+                "<div class=\"field receipt-amount-field\"><label>SGST</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7:N2}</span></output></div>" +
+                "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
+                "<div class=\"field receipt-amount-field\"><label>Fee</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"fee\" aria-live=\"polite\">{8:N2}</span></output></div>" +
+                "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">=</span>" +
+                "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Total</label><output class=\"receipt-amount-value\"><span data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
+                calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana, cgst, sgst, parvana, total);
         }
 
         protected void btnCreate_Click(object sender, EventArgs e)
@@ -482,10 +501,8 @@ namespace MandaiSystem
         protected void btnCancelRazorpay_Click(object sender, EventArgs e)
         {
             DeleteRazorpayAttempt(hdnRazorpayOrderId.Value);
-            hdnRazorpayCancelled.Value = "1";
-            lblMessage.CssClass = "error";
-            lblMessage.Text = "Razorpay payment was cancelled or dismissed. No transaction was saved.";
-            pnlForm.Visible = true;
+            Response.Redirect("~/Dashboard.aspx", false);
+            Context.ApplicationInstance.CompleteRequest();
         }
 
         void DeleteRazorpayAttempt(string orderId)

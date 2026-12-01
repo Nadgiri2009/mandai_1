@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mandai Receipt &amp; Audit System</title>
-    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>" />
+    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>?v=20261201-2" />
     <asp:ContentPlaceHolder ID="HeadContent" runat="server" />
 </head>
 <body>
