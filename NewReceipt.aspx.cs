@@ -15,8 +15,9 @@ namespace MandaiSystem
             {
                 Security.RequireLogin();
                 txtEmployee.Text = Security.CurrentName();
-                txtDateFrom.Text = DateTime.Today.ToString("yyyy-MM-dd");
-                txtDateTo.Text = DateTime.Today.AddYears(1).AddDays(-1).ToString("yyyy-MM-dd");
+                DateTime financialYearStart = GetFinancialYearStart(DateTime.Today);
+                txtDateFrom.Text = financialYearStart.ToString("yyyy-MM-dd");
+                txtDateTo.Text = GetFinancialYearEnd(financialYearStart).ToString("yyyy-MM-dd");
                 txtBaseAmount.ReadOnly = !(Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin");
                 LoadMarkets();
                 LoadTypes();
@@ -27,7 +28,17 @@ namespace MandaiSystem
         {
             DateTime fromDate;
             if (DateTime.TryParse(txtDateFrom.Text, out fromDate))
-                txtDateTo.Text = fromDate.AddYears(1).AddDays(-1).ToString("yyyy-MM-dd");
+                txtDateTo.Text = GetFinancialYearEnd(fromDate).ToString("yyyy-MM-dd");
+        }
+
+        static DateTime GetFinancialYearStart(DateTime date)
+        {
+            return new DateTime(date.Month >= 4 ? date.Year : date.Year - 1, 4, 1);
+        }
+
+        static DateTime GetFinancialYearEnd(DateTime date)
+        {
+            return new DateTime(date.Month >= 4 ? date.Year + 1 : date.Year, 3, 31);
         }
 
         void LoadMarkets()
@@ -359,8 +370,9 @@ namespace MandaiSystem
                             permit.Parameters.AddWithValue("@CustomerId", customerId);
                             permit.Parameters.AddWithValue("@MarketId", marketId);
                             permit.Parameters.AddWithValue("@BusinessType", txtBusinessType.Text.Trim());
-                            permit.Parameters.AddWithValue("@DateFrom", DateTime.Parse(txtDateFrom.Text));
-                            permit.Parameters.AddWithValue("@DateTo", DateTime.Parse(txtDateFrom.Text).AddYears(1).AddDays(-1));
+                            DateTime validFrom = DateTime.Parse(txtDateFrom.Text, CultureInfo.InvariantCulture);
+                            permit.Parameters.AddWithValue("@DateFrom", validFrom);
+                            permit.Parameters.AddWithValue("@DateTo", GetFinancialYearEnd(validFrom));
                             permit.Parameters.AddWithValue("@PermitDate", now);
                             permitId = Convert.ToInt64(permit.ExecuteScalar());
                         }
