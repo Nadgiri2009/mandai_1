@@ -179,6 +179,31 @@ CREATE TABLE SmsLogs (
     SentAt                            DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
 );
 
+CREATE TABLE ReceiptDownloadTokens (
+    TokenHash       VARBINARY(32) NOT NULL PRIMARY KEY,
+    ReceiptId       BIGINT NOT NULL FOREIGN KEY REFERENCES Receipts(ReceiptId),
+    ExpiresAt       DATETIME2 NOT NULL,
+    CreatedAt       DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    LastDownloadedAt DATETIME2 NULL
+);
+CREATE INDEX IX_ReceiptDownloadTokens_Receipt ON ReceiptDownloadTokens(ReceiptId, ExpiresAt);
+
+CREATE TABLE ReceiptSmsNotifications (
+    NotificationId BIGINT IDENTITY PRIMARY KEY,
+    ReceiptId      BIGINT NOT NULL FOREIGN KEY REFERENCES Receipts(ReceiptId),
+    NotificationType VARCHAR(20) NOT NULL,
+    MobileNumber   VARCHAR(10) NOT NULL,
+    Status         VARCHAR(20) NOT NULL,
+    ProviderResponse NVARCHAR(1000) NULL,
+    CreatedAt      DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    SentAt         DATETIME2 NULL,
+    CONSTRAINT CK_ReceiptSmsNotifications_Type CHECK (NotificationType IN ('Paid', 'Resend')),
+    CONSTRAINT CK_ReceiptSmsNotifications_Status CHECK (Status IN ('Sending', 'Sent', 'Failed'))
+);
+CREATE UNIQUE INDEX UX_ReceiptSmsNotifications_InitialPaid
+    ON ReceiptSmsNotifications(ReceiptId)
+    WHERE NotificationType = 'Paid';
+
 CREATE TABLE AuditLogs (
     AuditLogId          BIGINT IDENTITY PRIMARY KEY,
     UserId                 INT NOT NULL FOREIGN KEY REFERENCES Users(UserId),
@@ -309,6 +334,7 @@ FROM (VALUES
     ('Receipt.View', 'View receipts'),
     ('Receipt.Print', 'Print receipts'),
     ('Receipt.Cancel', 'Cancel receipts'),
+    ('Receipt.SmsResend', 'Resend paid receipt SMS with PDF link'),
     ('PheriParvana.Create', 'Create Receipt receipts'),
     ('PheriParvana.View', 'View Receipt receipts'),
     ('PheriParvana.Print', 'Print Receipt receipts'),
@@ -336,6 +362,16 @@ AND NOT EXISTS (SELECT 1 FROM RolePermissions rp WHERE rp.RoleId = @OfficerRoleI
 INSERT INTO RolePermissions (RoleId, PermissionId)
 SELECT @SuperAdminRoleId, PermissionId FROM Permissions
 WHERE NOT EXISTS (SELECT 1 FROM RolePermissions rp WHERE rp.RoleId = @SuperAdminRoleId AND rp.PermissionId = Permissions.PermissionId);
+
+INSERT INTO RolePermissions (RoleId, PermissionId)
+SELECT r.RoleId, p.PermissionId
+FROM Roles r
+INNER JOIN Permissions p ON p.PermissionCode = 'Receipt.SmsResend'
+WHERE r.RoleName IN ('SuperAdmin', 'Admin', 'Market Officer')
+AND NOT EXISTS (
+    SELECT 1 FROM RolePermissions rp
+    WHERE rp.RoleId = r.RoleId AND rp.PermissionId = p.PermissionId
+);
 
 -- Market rows are created only when the corresponding code does not exist.
 INSERT INTO Markets (MarketCode, MarketName, IsActive)

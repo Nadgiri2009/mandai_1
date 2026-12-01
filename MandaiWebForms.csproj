@@ -30,9 +30,12 @@
     <Compile Include="Database.cs" />
     <Compile Include="Security.cs" />
     <Compile Include="Integrations.cs" />
+    <Compile Include="ReceiptPdfGenerator.cs" />
+    <Compile Include="ReceiptSmsService.cs" />
     <Reference Include="System" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Data" />
+    <Reference Include="System.Drawing" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
@@ -43,6 +46,7 @@
     <Compile Include="Receipts.aspx.cs"><DependentUpon>Receipts.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="NewReceipt.aspx.cs"><DependentUpon>NewReceipt.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="ReceiptDetail.aspx.cs"><DependentUpon>ReceiptDetail.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
+    <Compile Include="ReceiptPdf.aspx.cs"><DependentUpon>ReceiptPdf.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="Customers.aspx.cs"><DependentUpon>Customers.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="Reports.aspx.cs"><DependentUpon>Reports.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="AuditLogs.aspx.cs"><DependentUpon>AuditLogs.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
@@ -66,6 +70,7 @@
     <Content Include="Receipts.aspx" />
     <Content Include="NewReceipt.aspx" />
     <Content Include="ReceiptDetail.aspx" />
+    <Content Include="ReceiptPdf.aspx" />
     <Content Include="Customers.aspx" />
     <Content Include="Reports.aspx" />
     <Content Include="AuditLogs.aspx" />

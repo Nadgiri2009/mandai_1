@@ -1,0 +1,127 @@
+using System;
+using System.Data;
+using System.Data.SqlClient;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web;
+using System.Web.UI;
+
+namespace MandaiSystem
+{
+    public partial class ReceiptPdf : Page
+    {
+        protected void Page_Load(object sender, EventArgs e)
+        {
+            DataTable receipt;
+            string token = Request.QueryString["token"];
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                receipt = LoadByToken(token);
+            }
+            else
+            {
+                Security.RequireLogin();
+                long receiptId;
+                if (!long.TryParse(Request.QueryString["id"], out receiptId) ||
+                    !CanAccessReceipt(receiptId))
+                {
+                    Response.StatusCode = 404;
+                    Response.SuppressContent = true;
+                    Context.ApplicationInstance.CompleteRequest();
+                    return;
+                }
+                receipt = LoadPaidReceipt(receiptId);
+            }
+
+            if (receipt.Rows.Count == 0)
+            {
+                Response.StatusCode = 404;
+                Response.SuppressContent = true;
+                Context.ApplicationInstance.CompleteRequest();
+                return;
+            }
+
+            DataRow row = receipt.Rows[0];
+            byte[] pdf = ReceiptPdfGenerator.Generate(row);
+            string number = Convert.ToString(row["ReceiptNumber"]);
+            string safeName = "MandaiReceipt-" + number.Replace("/", "-").Replace("\\", "-") + ".pdf";
+            Response.Clear();
+            Response.ContentType = "application/pdf";
+            Response.AddHeader("Content-Disposition", "attachment; filename=\"" + safeName + "\"");
+            Response.AddHeader("Content-Length", pdf.Length.ToString());
+            Response.AddHeader("X-Content-Type-Options", "nosniff");
+            Response.Cache.SetCacheability(HttpCacheability.NoCache);
+            Response.Cache.SetNoStore();
+            Response.BinaryWrite(pdf);
+            Context.ApplicationInstance.CompleteRequest();
+        }
+
+        DataTable LoadByToken(string token)
+        {
+            if (token.Length < 40 || token.Length > 64)
+                return new DataTable();
+
+            byte[] hash;
+            using (var sha = SHA256.Create())
+                hash = sha.ComputeHash(Encoding.UTF8.GetBytes(token));
+
+            var table = LoadReceipt(
+                @"INNER JOIN ReceiptDownloadTokens t ON t.ReceiptId=r.ReceiptId
+                    AND t.TokenHash=@TokenHash AND t.ExpiresAt>SYSUTCDATETIME()
+                  WHERE r.Status='Paid' AND r.IsDeleted=0",
+                new SqlParameter("@TokenHash", SqlDbType.VarBinary, 32) { Value = hash });
+            if (table.Rows.Count > 0)
+                Database.Execute(
+                    @"UPDATE ReceiptDownloadTokens SET LastDownloadedAt=SYSUTCDATETIME()
+                      WHERE TokenHash=@TokenHash",
+                    new SqlParameter("@TokenHash", SqlDbType.VarBinary, 32) { Value = hash });
+            return table;
+        }
+
+        DataTable LoadPaidReceipt(long receiptId)
+        {
+            return LoadReceipt(
+                @"WHERE r.ReceiptId=@ReceiptId AND r.Status='Paid' AND r.IsDeleted=0",
+                new SqlParameter("@ReceiptId", receiptId));
+        }
+
+        DataTable LoadReceipt(string filter, params SqlParameter[] parameters)
+        {
+            return Database.Table(
+                @"SELECT TOP 1 r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
+                         r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
+                         c.FullName AS CustomerName,c.MobileNumber,m.MarketName,rt.TypeName,
+                         u.FullName AS EmployeeName,p.OtaGaleNo,
+                         fp.LicenseValidFrom,fp.LicenseValidTo
+                  FROM Receipts r
+                  INNER JOIN Customers c ON c.CustomerId=r.CustomerId
+                  INNER JOIN Markets m ON m.MarketId=r.MarketId
+                  INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+                  INNER JOIN Users u ON u.UserId=r.EmployeeUserId
+                  INNER JOIN PropertyDetails p ON p.PropertyId=r.PropertyId
+                  LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+                  " + filter,
+                parameters);
+        }
+
+        bool CanAccessReceipt(long receiptId)
+        {
+            return Convert.ToInt32(Database.Scalar(
+                @"SELECT COUNT(*)
+                  FROM Receipts r
+                  WHERE r.ReceiptId=@ReceiptId
+                    AND (
+                        @Role IN ('SuperAdmin','Admin','Auditor','Market Supervisor')
+                        OR (@Role='Employee' AND r.EmployeeUserId=@UserId)
+                        OR (@Role='Market Officer' AND EXISTS (
+                            SELECT 1 FROM EmployeeMarketAssignment a
+                            WHERE a.UserId=@UserId AND a.MarketId=r.MarketId AND a.IsActive=1
+                              AND (a.AssignedTo IS NULL OR a.AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))
+                        ))
+                    )",
+                new SqlParameter("@ReceiptId", receiptId),
+                new SqlParameter("@Role", Security.CurrentRole()),
+                new SqlParameter("@UserId", Security.CurrentUserId()))) > 0;
+        }
+    }
+}

@@ -33,6 +33,7 @@ namespace MandaiSystem
             if (table.Rows.Count == 0) { lblMessage.Text = "Receipt not found."; return; }
             var r = table.Rows[0];
             ltNumber.Text = Convert.ToString(r["ReceiptNumber"]);
+            hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + ReceiptId);
             ltDetails.Text =
                 "<p><strong>Customer:</strong> " + Convert.ToString(r["CustomerName"]) + " (" + Convert.ToString(r["MobileNumber"]) + ")<br/>" +
                 "<strong>Market:</strong> " + Convert.ToString(r["MarketName"]) + "<br/>" +

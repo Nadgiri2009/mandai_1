@@ -24,6 +24,8 @@
                 <asp:TemplateField HeaderText="Actions"><ItemTemplate>
                     <div class="actions">
                         <asp:HyperLink runat="server" NavigateUrl='<%# "~/ReceiptDetail.aspx?id=" + Eval("ReceiptId") %>' Text="View" />
+                        <asp:HyperLink runat="server" CssClass="icon-action" NavigateUrl='<%# "~/ReceiptPdf.aspx?id=" + Eval("ReceiptId") %>' ToolTip="Download receipt PDF" aria-label="Download receipt PDF"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 20h14v-2H5v2zM11 3h2v8h3l-4 4-4-4h3V3z"/></svg></asp:HyperLink>
+                        <asp:LinkButton runat="server" Visible='<%# CanResendSms && Convert.ToString(Eval("Status"))=="Paid" %>' CssClass="icon-action" CommandName="ResendReceiptSms" CommandArgument='<%# Eval("ReceiptId") %>' ToolTip="Resend receipt PDF link by SMS" aria-label="Resend receipt PDF link by SMS"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg></asp:LinkButton>
                         <asp:LinkButton runat="server" Visible='<%# Security.CurrentRole()=="SuperAdmin" %>' CssClass="icon-action delete-action" CommandName="DeleteReceipt" CommandArgument='<%# Eval("ReceiptId") %>' ToolTip="Delete receipt" aria-label="Delete receipt" OnClientClick="return confirm('Remove this receipt from active records?');"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></asp:LinkButton>
                     </div>
                 </ItemTemplate></asp:TemplateField>

@@ -6,8 +6,11 @@ namespace MandaiSystem
 {
     public partial class Receipts : System.Web.UI.Page
     {
+        public bool CanResendSms { get; private set; }
+
         protected void Page_Load(object sender, EventArgs e)
         {
+            CanResendSms = ReceiptSmsService.CanResend(Security.CurrentUserId());
             if (!IsPostBack) LoadReceipts();
         }
 
@@ -71,6 +74,23 @@ namespace MandaiSystem
         }
         protected void gvReceipts_RowCommand(object sender, System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
+            if (e.CommandName == "ResendReceiptSms")
+            {
+                if (!ReceiptSmsService.CanResend(Security.CurrentUserId()))
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "Your role is not permitted to resend receipt SMS.";
+                    return;
+                }
+
+                long receiptId = Convert.ToInt64(e.CommandArgument);
+                var result = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, true);
+                lblMessage.CssClass = result.Sent ? "success" : "error";
+                lblMessage.Text = result.Message;
+                LoadReceipts();
+                return;
+            }
+
             if (e.CommandName == "DeleteReceipt")
             {
                 if (Security.CurrentRole() != "SuperAdmin") return;

@@ -7,5 +7,6 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.Label lblMessage;
         protected System.Web.UI.WebControls.Button btnVoid;
         protected System.Web.UI.WebControls.Button btnPrint;
+        protected System.Web.UI.WebControls.HyperLink hlDownloadPdf;
     }
 }

@@ -7,6 +7,7 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.Button btnVerifyRazorpay;
         protected System.Web.UI.WebControls.Literal ltPropertyLabel;
         protected System.Web.UI.WebControls.Button btnNew;
+        protected System.Web.UI.WebControls.HyperLink hlDownloadPdf;
         protected System.Web.UI.WebControls.TextBox txtOverrideReason;
         protected System.Web.UI.WebControls.Panel pnlProperty;
         protected System.Web.UI.WebControls.TextBox txtBusinessType;

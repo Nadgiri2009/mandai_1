@@ -49,11 +49,12 @@
         <asp:Button runat="server" ID="btnVerifyRazorpay" Visible="false" OnClick="btnVerifyRazorpay_Click" />
         <asp:Button runat="server" ID="btnCancelRazorpay" Visible="false" OnClick="btnCancelRazorpay_Click" />
     </asp:Panel>
-    <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card">
+    <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card print-receipt">
         <h2>Receipt Generated</h2>
         <p><strong><asp:Literal runat="server" ID="ltReceiptNumber" /></strong></p>
         <asp:Literal runat="server" ID="ltResultDetails" />
         <asp:Button runat="server" ID="btnPrint" CssClass="button" Text="Print" OnClientClick="window.print();return false;" />
+        <asp:HyperLink runat="server" ID="hlDownloadPdf" CssClass="button secondary" Text="Download PDF" Visible="false" />
         <asp:Button runat="server" ID="btnNew" CssClass="button secondary" Text="New Receipt" OnClick="btnNew_Click" />
     </asp:Panel>
 </asp:Content>

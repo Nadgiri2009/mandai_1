@@ -249,6 +249,7 @@ namespace MandaiSystem
             using (var connection = Database.OpenConnection())
             using (var transaction = connection.BeginTransaction())
             {
+                bool committed = false;
                 try
                 {
                     int customerId;
@@ -407,14 +408,23 @@ namespace MandaiSystem
                     { audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); audit.Parameters.AddWithValue("@EntityId", receiptId.ToString()); audit.Parameters.AddWithValue("@AfterJson", "{\"receiptNumber\":\"" + receiptNumber + "\"}"); audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? ""); audit.ExecuteNonQuery(); }
 
                     transaction.Commit();
+                    committed = true;
                     if (paymentMode == "Cash")
-                        SendReceiptSms(receiptId, receiptNumber, total);
+                    {
+                        hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + receiptId);
+                        hlDownloadPdf.Visible = true;
+                    }
                     pnlForm.Visible = false;
                     pnlResult.Visible = true;
                     ltReceiptNumber.Text = receiptNumber;
                     ltResultDetails.Text = "<p>Base: ₹" + baseAmount.ToString("N2") + "<br/>CGST: ₹" + cgst.ToString("N2") +
                         "<br/>SGST: ₹" + sgst.ToString("N2") + "<br/>Fee: ₹" + parvana.ToString("N2") +
                         "<br/><strong>Total: ₹" + total.ToString("N2") + "</strong></p>";
+                    if (paymentMode == "Cash")
+                    {
+                        var smsResult = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, false);
+                        SetSmsResult(smsResult);
+                    }
 
                     if (paymentMode == "Razorpay")
                     {
@@ -454,31 +464,21 @@ namespace MandaiSystem
                 }
                 catch (Exception ex)
                 {
-                    transaction.Rollback();
-                    lblMessage.Text = "Could not create receipt: " + ex.Message;
+                    if (!committed) transaction.Rollback();
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = committed
+                        ? "Receipt was saved, but post-payment processing failed: " + ex.Message
+                        : "Could not create receipt: " + ex.Message;
                 }
             }
         }
 
         protected void btnNew_Click(object sender, EventArgs e) { Response.Redirect("~/NewReceipt.aspx"); }
 
-        void SendReceiptSms(long receiptId, string receiptNumber, decimal knownTotal)
+        void SetSmsResult(ReceiptSmsService.SendResult result)
         {
-            string mode = ConfigurationManager.AppSettings["Sms:Mode"] ?? "LogOnly";
-            if (!mode.Equals("Live", StringComparison.OrdinalIgnoreCase)) return;
-            var data = Database.Table(
-                @"SELECT c.MobileNumber,COALESCE(r.TotalAmount,@KnownTotal) AS TotalAmount
-                  FROM Receipts r INNER JOIN Customers c ON c.CustomerId=r.CustomerId
-                  WHERE r.ReceiptId=@ReceiptId",
-                new SqlParameter("@ReceiptId", receiptId),
-                new SqlParameter("@KnownTotal", knownTotal));
-            if (data.Rows.Count == 0) return;
-            string mobile = Convert.ToString(data.Rows[0]["MobileNumber"]);
-            decimal total = Convert.ToDecimal(data.Rows[0]["TotalAmount"]);
-            SmsGateway.SendAcl(
-                mobile,
-                "Your Mandai receipt " + receiptNumber + " for Rs." + total.ToString("N2") +
-                " has been generated successfully.");
+            lblMessage.CssClass = result.Sent ? "success" : "error";
+            lblMessage.Text = result.Message;
         }
 
         protected void btnCancelRazorpay_Click(object sender, EventArgs e)
@@ -535,13 +535,16 @@ namespace MandaiSystem
             using (var connection = Database.OpenConnection())
             using (var transaction = connection.BeginTransaction())
             {
+                bool paymentCommitted = false;
                 try
                 {
                     long receiptId;
                     int marketId;
                     string financialYear;
+                    string currentStatus;
+                    string currentNumber;
                     using (var find = new SqlCommand(
-                        @"SELECT TOP 1 r.ReceiptId,r.MarketId,r.FinancialYear
+                        @"SELECT TOP 1 r.ReceiptId,r.MarketId,r.FinancialYear,r.Status,r.ReceiptNumber
                           FROM Payments p INNER JOIN Receipts r ON r.ReceiptId=p.ReceiptId
                           WHERE p.TransactionId=@OrderId",
                         connection, transaction))
@@ -559,8 +562,30 @@ namespace MandaiSystem
                             receiptId = Convert.ToInt64(reader["ReceiptId"]);
                             marketId = Convert.ToInt32(reader["MarketId"]);
                             financialYear = Convert.ToString(reader["FinancialYear"]);
+                            currentStatus = Convert.ToString(reader["Status"]);
+                            currentNumber = Convert.ToString(reader["ReceiptNumber"]);
                             reader.Close();
                         }
+                    }
+
+                    if (currentStatus == "Paid")
+                    {
+                        transaction.Rollback();
+                        pnlForm.Visible = false;
+                        pnlResult.Visible = true;
+                        ltReceiptNumber.Text = currentNumber;
+                        hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + receiptId);
+                        hlDownloadPdf.Visible = true;
+                        lblMessage.CssClass = "success";
+                        lblMessage.Text = "Payment was already confirmed; no duplicate SMS was sent.";
+                        return;
+                    }
+                    if (currentStatus != "Pending")
+                    {
+                        transaction.Rollback();
+                        lblMessage.CssClass = "error";
+                        lblMessage.Text = "This receipt is not awaiting payment confirmation.";
+                        return;
                     }
 
                     int nextNumber;
@@ -606,7 +631,8 @@ namespace MandaiSystem
                     {
                         updateReceipt.Parameters.AddWithValue("@Number", finalNumber);
                         updateReceipt.Parameters.AddWithValue("@ReceiptId", receiptId);
-                        updateReceipt.ExecuteNonQuery();
+                        if (updateReceipt.ExecuteNonQuery() != 1)
+                            throw new InvalidOperationException("The receipt could not be marked as paid.");
                     }
                     using (var updatePayment = new SqlCommand(
                         @"UPDATE Payments SET Status='Success',TransactionId=@OrderId,
@@ -630,16 +656,23 @@ namespace MandaiSystem
                         audit.ExecuteNonQuery();
                     }
                     transaction.Commit();
-                    SendReceiptSms(receiptId, finalNumber, 0m);
+                    paymentCommitted = true;
+                    pnlForm.Visible = false;
+                    pnlResult.Visible = true;
                     ltReceiptNumber.Text = finalNumber;
-                    lblMessage.CssClass = "success";
-                    lblMessage.Text = "Razorpay payment verified successfully.";
+                    hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + receiptId);
+                    hlDownloadPdf.Visible = true;
+                    var smsResult = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, false);
+                    SetSmsResult(smsResult);
                 }
                 catch (Exception ex)
                 {
-                    transaction.Rollback();
+                    if (!paymentCommitted)
+                        transaction.Rollback();
                     lblMessage.CssClass = "error";
-                    lblMessage.Text = "Could not finalize Razorpay payment: " + ex.Message;
+                    lblMessage.Text = paymentCommitted
+                        ? "Payment was confirmed, but post-payment processing failed: " + ex.Message
+                        : "Could not finalize Razorpay payment: " + ex.Message;
                 }
             }
         }
