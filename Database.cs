@@ -1,3 +1,4 @@
+using System;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
@@ -16,7 +17,7 @@ public static class Database
         using (var connection = OpenConnection())
         using (var command = new SqlCommand(sql, connection))
         {
-            if (parameters != null) command.Parameters.AddRange(parameters);
+            AddParameters(command, parameters);
             return command.ExecuteScalar();
         }
     }
@@ -26,7 +27,7 @@ public static class Database
         using (var connection = OpenConnection())
         using (var command = new SqlCommand(sql, connection))
         {
-            if (parameters != null) command.Parameters.AddRange(parameters);
+            AddParameters(command, parameters);
             using (var adapter = new SqlDataAdapter(command))
             {
                 var table = new DataTable();
@@ -41,8 +42,16 @@ public static class Database
         using (var connection = OpenConnection())
         using (var command = new SqlCommand(sql, connection))
         {
-            if (parameters != null) command.Parameters.AddRange(parameters);
+            AddParameters(command, parameters);
             return command.ExecuteNonQuery();
         }
+    }
+
+    private static void AddParameters(SqlCommand command, SqlParameter[] parameters)
+    {
+        if (parameters == null) return;
+
+        foreach (var parameter in parameters)
+            command.Parameters.Add((SqlParameter)((ICloneable)parameter).Clone());
     }
 }

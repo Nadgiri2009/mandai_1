@@ -22,12 +22,12 @@ BEGIN
 END
 ELSE
 BEGIN
-    INSERT INTO dbo.Users (MobileNumber, PasswordHash, RoleId, FullName, IsActive)
-    VALUES (
+    INSERT INTO dbo.Users (EmployeeSerialNo, MobileNumber, PasswordHash, RoleId, FullName, IsActive)
+    SELECT ISNULL(MAX(EmployeeSerialNo), 0) + 1,
         @AdminMobile,
         CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', CONVERT(VARCHAR(36), NEWID())), 2),
         @SuperAdminRoleId,
         @AdminName,
         1
-    );
+    FROM dbo.Users WITH (TABLOCKX, HOLDLOCK);
 END;

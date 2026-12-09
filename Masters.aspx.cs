@@ -243,8 +243,33 @@ namespace MandaiSystem
             if(digits.Length!=10||string.IsNullOrWhiteSpace(txtEmployeeName.Text)){lblMessage.Text="Enter a 10-digit Mobile Number and full name.";return;}
             if(string.IsNullOrEmpty(hfEmployeeId.Value))
             {
-                Database.Execute("INSERT INTO Users(MobileNumber,PasswordHash,RoleId,FullName,Email,IsActive) VALUES(@Mobile,@Password,@RoleId,@Name,@Email,1)",
-                    new SqlParameter("@Mobile",digits),new SqlParameter("@Password",Guid.NewGuid().ToString("N")),new SqlParameter("@RoleId",ddlEmployeeRole.SelectedValue),new SqlParameter("@Name",txtEmployeeName.Text.Trim()),new SqlParameter("@Email",(object)txtEmployeeEmail.Text.Trim()));
+                using (var connection = Database.OpenConnection())
+                using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+                {
+                    int employeeSerialNo;
+                    using (var serialCommand = new SqlCommand(
+                        "SELECT ISNULL(MAX(EmployeeSerialNo), 0) + 1 FROM dbo.Users WITH (TABLOCKX, HOLDLOCK)",
+                        connection, transaction))
+                    {
+                        employeeSerialNo = Convert.ToInt32(serialCommand.ExecuteScalar());
+                    }
+
+                    using (var insertCommand = new SqlCommand(
+                        @"INSERT INTO dbo.Users(EmployeeSerialNo,MobileNumber,PasswordHash,RoleId,FullName,Email,IsActive)
+                          VALUES(@EmployeeSerialNo,@Mobile,@Password,@RoleId,@Name,@Email,1)",
+                        connection, transaction))
+                    {
+                        insertCommand.Parameters.Add("@EmployeeSerialNo", SqlDbType.Int).Value = employeeSerialNo;
+                        insertCommand.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = digits;
+                        insertCommand.Parameters.Add("@Password", SqlDbType.VarChar, 200).Value = Guid.NewGuid().ToString("N");
+                        insertCommand.Parameters.Add("@RoleId", SqlDbType.Int).Value = Convert.ToInt32(ddlEmployeeRole.SelectedValue);
+                        insertCommand.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = txtEmployeeName.Text.Trim();
+                        insertCommand.Parameters.Add("@Email", SqlDbType.VarChar, 150).Value = txtEmployeeEmail.Text.Trim();
+                        insertCommand.ExecuteNonQuery();
+                    }
+
+                    transaction.Commit();
+                }
             }
             else
             {

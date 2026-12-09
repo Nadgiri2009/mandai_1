@@ -4,11 +4,46 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.UI;
+using System.Web.Script.Serialization;
 
 namespace MandaiSystem
 {
     public partial class NewReceipt : System.Web.UI.Page
     {
+        [Serializable]
+        private sealed class PendingRazorpayReceipt
+        {
+            public PendingRazorpayReceipt() { }
+
+            public int UserId { get; set; }
+            public int MarketId { get; set; }
+            public int ReceiptTypeId { get; set; }
+            public string TypeName { get; set; }
+            public string CustomerMobile { get; set; }
+            public string CustomerName { get; set; }
+            public string PropertyNumber { get; set; }
+            public decimal BaseAmount { get; set; }
+            public string OverrideReason { get; set; }
+            public decimal CGSTAmount { get; set; }
+            public decimal SGSTAmount { get; set; }
+            public decimal ParvanaFeeAmount { get; set; }
+            public decimal TotalAmount { get; set; }
+            public string ApplicantAddress { get; set; }
+            public string BusinessType { get; set; }
+            public DateTime? LicenseValidFrom { get; set; }
+            public string Particulars { get; set; }
+            public string OrderId { get; set; }
+            public string OrderResponseJson { get; set; }
+        }
+
+        [Serializable]
+        private sealed class VerifiedRazorpayPayment
+        {
+            public string OrderId { get; set; }
+            public string PaymentId { get; set; }
+            public PendingRazorpayReceipt Receipt { get; set; }
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
             Security.RequireLogin();
@@ -337,6 +372,65 @@ namespace MandaiSystem
                 parvana = Convert.ToDecimal(gstRows[0]["ParvanaFeeAmount"]);
             }
             decimal total = baseAmount + cgst + sgst + parvana;
+            string paymentMode = ddlPaymentMode.SelectedValue;
+            var verifiedPayment = Session["VerifiedRazorpayPayment"] as VerifiedRazorpayPayment;
+            bool isVerifiedOnlinePayment = paymentMode == "Razorpay" &&
+                verifiedPayment != null &&
+                verifiedPayment.Receipt != null &&
+                verifiedPayment.Receipt.UserId == Security.CurrentUserId() &&
+                verifiedPayment.OrderId == hdnRazorpayOrderId.Value;
+
+            if (paymentMode == "Razorpay" && !isVerifiedOnlinePayment)
+            {
+                var pendingReceipt = new PendingRazorpayReceipt
+                {
+                    UserId = Security.CurrentUserId(),
+                    MarketId = marketId,
+                    ReceiptTypeId = typeId,
+                    TypeName = typeName,
+                    CustomerMobile = digits,
+                    CustomerName = txtCustomer.Text.Trim(),
+                    PropertyNumber = txtProperty.Text.Trim(),
+                    BaseAmount = baseAmount,
+                    OverrideReason = overrideReason,
+                    CGSTAmount = cgst,
+                    SGSTAmount = sgst,
+                    ParvanaFeeAmount = parvana,
+                    TotalAmount = total,
+                    ApplicantAddress = txtAddress.Text.Trim(),
+                    BusinessType = txtBusinessType.Text.Trim(),
+                    LicenseValidFrom = isPheriParvana ? (DateTime?)pheriValidFrom : null,
+                    Particulars = txtParticulars.Text.Trim()
+                };
+                StartRazorpayPayment(pendingReceipt);
+                return;
+            }
+
+            if (paymentMode != "Cash" && !isVerifiedOnlinePayment)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Choose a supported payment mode.";
+                return;
+            }
+
+            if (isVerifiedOnlinePayment)
+            {
+                var saved = verifiedPayment.Receipt;
+                if (saved.MarketId != marketId || saved.ReceiptTypeId != typeId ||
+                    saved.UserId != Security.CurrentUserId())
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "The verified payment does not match this receipt.";
+                    return;
+                }
+
+                baseAmount = saved.BaseAmount;
+                overrideReason = saved.OverrideReason;
+                cgst = saved.CGSTAmount;
+                sgst = saved.SGSTAmount;
+                parvana = saved.ParvanaFeeAmount;
+                total = saved.TotalAmount;
+            }
 
             using (var connection = Database.OpenConnection())
             using (var transaction = connection.BeginTransaction())
@@ -388,9 +482,8 @@ namespace MandaiSystem
                     var now = DateTime.Now;
                     int startYear = now.Month >= 4 ? now.Year : now.Year - 1;
                     string fy = startYear + "-" + ((startYear + 1) % 100).ToString("00");
-                    var paymentMode = ddlPaymentMode.SelectedValue;
                     string receiptNumber;
-                    if (paymentMode == "Cash")
+                    if (paymentMode == "Cash" || isVerifiedOnlinePayment)
                     {
                         using (var seq = new SqlCommand(
                             @"SELECT LastNumber FROM ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
@@ -420,17 +513,20 @@ namespace MandaiSystem
                             receiptNumber = fy + "-" + nextNumber.ToString("0000");
                         }
                     }
-                    else receiptNumber = "PENDING-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
+                    else
+                        throw new InvalidOperationException("A receipt number is assigned only after payment succeeds.");
 
                     long permitId = 0;
                     if (isPheriParvana)
                     {
                         using (var permit = new SqlCommand(
-                            @"INSERT INTO FeriParvanaPermits(CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
+                            @"INSERT INTO FeriParvanaPermits(PermitNumber,CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
                               OUTPUT INSERTED.PermitId
-                              VALUES(@CustomerId,@MarketId,@BusinessType,@DateFrom,@DateTo,@PermitDate,'Active')",
+                              VALUES(@PermitNumber,@CustomerId,@MarketId,@BusinessType,@DateFrom,@DateTo,@PermitDate,'Active')",
                             connection, transaction))
                         {
+                            permit.Parameters.Add("@PermitNumber", SqlDbType.VarChar, 50).Value =
+                               "PP-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
                             permit.Parameters.AddWithValue("@CustomerId", customerId);
                             permit.Parameters.AddWithValue("@MarketId", marketId);
                             permit.Parameters.AddWithValue("@BusinessType", txtBusinessType.Text.Trim());
@@ -468,7 +564,7 @@ namespace MandaiSystem
                         insertReceipt.Parameters.AddWithValue("@Total", total);
                         insertReceipt.Parameters.AddWithValue("@Words", AmountInWords(total));
                         insertReceipt.Parameters.AddWithValue("@Mode", paymentMode);
-                        insertReceipt.Parameters.AddWithValue("@Status", paymentMode == "Cash" ? "Paid" : "Pending");
+                        insertReceipt.Parameters.AddWithValue("@Status", "Paid");
                         insertReceipt.Parameters.AddWithValue("@PermitId", permitId == 0 ? (object)DBNull.Value : permitId);
                         insertReceipt.Parameters.AddWithValue("@Address", isPheriParvana ? (object)txtAddress.Text.Trim() : DBNull.Value);
                         receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
@@ -484,13 +580,24 @@ namespace MandaiSystem
                         { detail.Parameters.AddWithValue("@ReceiptId", receiptId); detail.Parameters.AddWithValue("@TypeId", typeId); detail.Parameters.AddWithValue("@Particulars", txtParticulars.Text.Trim()); detail.Parameters.AddWithValue("@Base", baseAmount); detail.ExecuteNonQuery(); }
                     }
 
-                    if (paymentMode != "Cash")
+                    if (isVerifiedOnlinePayment)
                     {
+                        string gatewayResponse = new JavaScriptSerializer().Serialize(new
+                        {
+                            orderResponse = verifiedPayment.Receipt.OrderResponseJson,
+                            paymentId = verifiedPayment.PaymentId
+                        });
                         using (var payment = new SqlCommand(
-                            @"INSERT INTO Payments(ReceiptId,Gateway,TransactionId,Amount,Status)
-                              VALUES(@ReceiptId,'LOGONLY',@TransactionId,@Amount,'Pending')",
+                            @"INSERT INTO Payments(ReceiptId,Gateway,TransactionId,Amount,Status,GatewayResponseJson,ConfirmedAt)
+                              VALUES(@ReceiptId,'RAZORPAY',@TransactionId,@Amount,'Success',@ResponseJson,SYSUTCDATETIME())",
                             connection, transaction))
-                        { payment.Parameters.AddWithValue("@ReceiptId", receiptId); payment.Parameters.AddWithValue("@TransactionId", receiptNumber); payment.Parameters.AddWithValue("@Amount", total); payment.ExecuteNonQuery(); }
+                        {
+                            payment.Parameters.AddWithValue("@ReceiptId", receiptId);
+                            payment.Parameters.AddWithValue("@TransactionId", verifiedPayment.OrderId);
+                            payment.Parameters.AddWithValue("@Amount", total);
+                            payment.Parameters.AddWithValue("@ResponseJson", gatewayResponse);
+                            payment.ExecuteNonQuery();
+                        }
                     }
 
                     using (var audit = new SqlCommand(
@@ -499,13 +606,29 @@ namespace MandaiSystem
                         connection, transaction))
                     { audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); audit.Parameters.AddWithValue("@EntityId", receiptId.ToString()); audit.Parameters.AddWithValue("@AfterJson", "{\"receiptNumber\":\"" + receiptNumber + "\"}"); audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? ""); audit.ExecuteNonQuery(); }
 
+                    if (isVerifiedOnlinePayment)
+                    {
+                        using (var complete = new SqlCommand(
+                            @"UPDATE PendingReceiptPayments
+                              SET Status='Completed',ReceiptDataJson=N'{}',ReceiptId=@ReceiptId,
+                                  CompletedAt=SYSUTCDATETIME()
+                              WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
+                            connection, transaction))
+                        {
+                            complete.Parameters.AddWithValue("@ReceiptId", receiptId);
+                            complete.Parameters.AddWithValue("@OrderId", verifiedPayment.OrderId);
+                            complete.Parameters.AddWithValue("@UserId", Security.CurrentUserId());
+                            if (complete.ExecuteNonQuery() != 1)
+                                throw new InvalidOperationException("The online payment request is no longer pending.");
+                        }
+                    }
+
                     transaction.Commit();
                     committed = true;
-                    if (paymentMode == "Cash")
-                    {
-                        hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + receiptId);
-                        hlDownloadPdf.Visible = true;
-                    }
+                    hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + receiptId);
+                    hlDownloadPdf.Visible = true;
+                    if (isVerifiedOnlinePayment)
+                        Session.Remove("VerifiedRazorpayPayment");
                     pnlForm.Visible = false;
                     pnlResult.Visible = true;
                     ltReceiptNumber.Text = receiptNumber;
@@ -526,46 +649,10 @@ namespace MandaiSystem
                             "Apart from these hours, all handcarts must be kept at their respective residences " +
                             "in accordance with Section 386(2).</p>";
                     }
-                    if (paymentMode == "Cash")
+                    if (paymentMode == "Cash" || isVerifiedOnlinePayment)
                     {
                         var smsResult = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, false);
                         SetSmsResult(smsResult);
-                    }
-
-                    if (paymentMode == "Razorpay")
-                    {
-                        try
-                        {
-                            string keyId = ConfigurationManager.AppSettings["Razorpay:KeyId"];
-                            var gateway = RazorpayGateway.CreateOrder(receiptId, total, receiptNumber);
-                            hdnRazorpayOrderId.Value = gateway.OrderId;
-                            Database.Execute(
-                                "UPDATE Payments SET Gateway='RAZORPAY',TransactionId=@OrderId,Status='Pending',GatewayResponseJson=@ResponseJson WHERE ReceiptId=@ReceiptId",
-                                new SqlParameter("@OrderId", gateway.OrderId),
-                                new SqlParameter("@ResponseJson", gateway.ResponseJson),
-                                new SqlParameter("@ReceiptId", receiptId));
-                            ltResultDetails.Text += "<p><strong>Complete the Razorpay payment in the opened gateway window.</strong></p>";
-                            System.Web.UI.ScriptManager.RegisterStartupScript(
-                                this,
-                                GetType(),
-                                "openRazorpay",
-                                "function openRazorpayCheckout(){if(typeof Razorpay==='undefined'){alert('Razorpay checkout could not load.');return;}var options={key:" +
-                                JavaScriptString(keyId) + ",order_id:" + JavaScriptString(gateway.OrderId) +
-                                ",name:'Mandai System',description:" + JavaScriptString("Receipt " + receiptNumber) +
-                                ",handler:function(response){document.getElementById('" + hdnRazorpayPaymentId.ClientID +
-                                "').value=response.razorpay_payment_id;document.getElementById('" + hdnRazorpaySignature.ClientID +
-                                "').value=response.razorpay_signature;document.getElementById('" + hdnRazorpayOrderId.ClientID +
-                                "').value=response.razorpay_order_id||" + JavaScriptString(gateway.OrderId) +
-                                ";__doPostBack('" + btnVerifyRazorpay.UniqueID + "','');},modal:{ondismiss:function(){document.getElementById('" +
-                                hdnRazorpayCancelled.ClientID + "').value='1';__doPostBack('" + btnCancelRazorpay.UniqueID + "','');}}};var rzp=new Razorpay(options);rzp.open();}if(window.openRazorpayCheckout){openRazorpayCheckout();}",
-                                true);
-                        }
-                        catch (Exception gatewayError)
-                        {
-                            DeleteRazorpayAttempt(receiptId);
-                            lblMessage.CssClass = "error";
-                            lblMessage.Text = "Receipt created, but Razorpay could not open: " + gatewayError.Message;
-                        }
                     }
                 }
                 catch (Exception ex)
@@ -587,9 +674,63 @@ namespace MandaiSystem
             lblMessage.Text = result.Message;
         }
 
+        void StartRazorpayPayment(PendingRazorpayReceipt receipt)
+        {
+            try
+            {
+                Database.Execute(
+                    @"UPDATE PendingReceiptPayments
+                      SET Status='Expired',ReceiptDataJson=N'{}'
+                      WHERE Status='Pending' AND CreatedAt<DATEADD(DAY,-1,SYSUTCDATETIME())");
+                string reference = "PAY-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+                var gateway = RazorpayGateway.CreateOrder(0, receipt.TotalAmount, reference);
+                receipt.OrderId = gateway.OrderId;
+                receipt.OrderResponseJson = gateway.ResponseJson;
+
+                Database.Execute(
+                    @"INSERT INTO PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
+                      VALUES(@OrderId,@UserId,@ReceiptDataJson,'Pending')",
+                    new SqlParameter("@OrderId", gateway.OrderId),
+                    new SqlParameter("@UserId", receipt.UserId),
+                    new SqlParameter("@ReceiptDataJson", new JavaScriptSerializer().Serialize(receipt)));
+
+                hdnRazorpayOrderId.Value = gateway.OrderId;
+                pnlResult.Visible = false;
+                pnlForm.Visible = true;
+                lblMessage.CssClass = "success";
+                lblMessage.Text = "Complete the online payment. No receipt will be created unless payment succeeds.";
+
+                string keyId = ConfigurationManager.AppSettings["Razorpay:KeyId"];
+                string script =
+                    "if(typeof Razorpay==='undefined'){alert('Razorpay checkout could not load.');}" +
+                    "else{var options={key:" + JavaScriptString(keyId) +
+                    ",order_id:" + JavaScriptString(gateway.OrderId) +
+                    ",name:'Mandai System',description:'Receipt payment'," +
+                    "handler:function(response){document.getElementById('" + hdnRazorpayPaymentId.ClientID +
+                    "').value=response.razorpay_payment_id;document.getElementById('" + hdnRazorpaySignature.ClientID +
+                    "').value=response.razorpay_signature;document.getElementById('" + hdnRazorpayOrderId.ClientID +
+                    "').value=response.razorpay_order_id||" + JavaScriptString(gateway.OrderId) +
+                    ";__doPostBack('" + btnVerifyRazorpay.UniqueID + "','');}," +
+                    "modal:{ondismiss:function(){document.getElementById('" + hdnRazorpayCancelled.ClientID +
+                    "').value='1';__doPostBack('" + btnCancelRazorpay.UniqueID + "','');}}};" +
+                    "new Razorpay(options).open();}";
+                ScriptManager.RegisterStartupScript(this, GetType(), "openRazorpay", script, true);
+            }
+            catch (Exception ex)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Could not start online payment: " + ex.Message;
+            }
+        }
+
         protected void btnCancelRazorpay_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            Database.Execute(
+                @"UPDATE PendingReceiptPayments SET Status='Cancelled',ReceiptDataJson=N'{}'
+                  WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
+                new SqlParameter("@OrderId", hdnRazorpayOrderId.Value),
+                new SqlParameter("@UserId", Security.CurrentUserId()));
             DeleteRazorpayAttempt(hdnRazorpayOrderId.Value);
             Response.Redirect("~/Dashboard.aspx", false);
             Context.ApplicationInstance.CompleteRequest();
@@ -628,6 +769,122 @@ namespace MandaiSystem
         }
 
         protected void btnVerifyRazorpay_Click(object sender, EventArgs e)
+        {
+            Security.RequireLogin();
+            string orderId = hdnRazorpayOrderId.Value;
+            string paymentId = hdnRazorpayPaymentId.Value;
+            string signature = hdnRazorpaySignature.Value;
+            if (string.IsNullOrWhiteSpace(orderId) || string.IsNullOrWhiteSpace(paymentId) ||
+                string.IsNullOrWhiteSpace(signature))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Razorpay verification details are incomplete.";
+                return;
+            }
+
+            if (!RazorpayGateway.VerifySignature(orderId, paymentId, signature))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Razorpay payment verification failed.";
+                return;
+            }
+
+            DataTable intent = Database.Table(
+                @"SELECT OrderId,UserId,ReceiptDataJson,Status,ReceiptId
+                  FROM PendingReceiptPayments
+                  WHERE OrderId=@OrderId AND UserId=@UserId",
+                new SqlParameter("@OrderId", orderId),
+                new SqlParameter("@UserId", Security.CurrentUserId()));
+            if (intent.Rows.Count == 0)
+            {
+                btnVerifyLegacyRazorpay_Click(sender, e);
+                return;
+            }
+
+            DataRow row = intent.Rows[0];
+            string status = Convert.ToString(row["Status"]);
+            if (status == "Completed" && row["ReceiptId"] != DBNull.Value)
+            {
+                long completedReceiptId = Convert.ToInt64(row["ReceiptId"]);
+                DataTable completedReceipt = Database.Table(
+                    @"SELECT r.ReceiptNumber,rt.TypeName
+                      FROM Receipts r
+                      INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+                      WHERE r.ReceiptId=@ReceiptId AND r.EmployeeUserId=@UserId AND r.Status='Paid'",
+                    new SqlParameter("@ReceiptId", completedReceiptId),
+                    new SqlParameter("@UserId", Security.CurrentUserId()));
+                if (completedReceipt.Rows.Count == 1 &&
+                    Security.CanAccessReceiptType(Convert.ToString(completedReceipt.Rows[0]["TypeName"])))
+                {
+                    pnlForm.Visible = false;
+                    pnlResult.Visible = true;
+                    ltReceiptNumber.Text = Convert.ToString(completedReceipt.Rows[0]["ReceiptNumber"]);
+                    hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + completedReceiptId);
+                    hlDownloadPdf.Visible = true;
+                    lblMessage.CssClass = "success";
+                    lblMessage.Text = "Payment was already confirmed; no duplicate receipt was created.";
+                    return;
+                }
+            }
+
+            if (status != "Pending")
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "This payment request is no longer pending.";
+                return;
+            }
+
+            PendingRazorpayReceipt pendingReceipt;
+            try
+            {
+                pendingReceipt = new JavaScriptSerializer().Deserialize<PendingRazorpayReceipt>(
+                    Convert.ToString(row["ReceiptDataJson"]));
+            }
+            catch (Exception ex)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Could not load the saved payment details: " + ex.Message;
+                return;
+            }
+
+            if (pendingReceipt == null ||
+                pendingReceipt.UserId != Security.CurrentUserId() ||
+                !Security.CanAccessReceiptType(pendingReceipt.TypeName) ||
+                (Security.IsPheriParvanaType(pendingReceipt.TypeName) &&
+                 !Security.IsPheriParvanaAuthorized()))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to complete this receipt.";
+                return;
+            }
+
+            ddlMarket.SelectedValue = pendingReceipt.MarketId.ToString(CultureInfo.InvariantCulture);
+            ddlType.SelectedValue = pendingReceipt.ReceiptTypeId.ToString(CultureInfo.InvariantCulture);
+            txtMobile.Text = pendingReceipt.CustomerMobile;
+            txtCustomer.Text = pendingReceipt.CustomerName;
+            txtProperty.Text = pendingReceipt.PropertyNumber;
+            txtBaseAmount.Text = pendingReceipt.BaseAmount.ToString(CultureInfo.InvariantCulture);
+            txtAddress.Text = pendingReceipt.ApplicantAddress;
+            txtBusinessType.Text = pendingReceipt.BusinessType;
+            txtDateFrom.Text = pendingReceipt.LicenseValidFrom.HasValue
+                ? pendingReceipt.LicenseValidFrom.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : "";
+            txtDateTo.Text = pendingReceipt.LicenseValidFrom.HasValue
+                ? GetFinancialYearEnd(pendingReceipt.LicenseValidFrom.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : "";
+            txtParticulars.Text = pendingReceipt.Particulars;
+            ddlPaymentMode.SelectedValue = "Razorpay";
+            Session["VerifiedRazorpayPayment"] = new VerifiedRazorpayPayment
+            {
+                OrderId = orderId,
+                PaymentId = paymentId,
+                Receipt = pendingReceipt
+            };
+
+            btnCreate_Click(sender, e);
+        }
+
+        protected void btnVerifyLegacyRazorpay_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
             var orderId = hdnRazorpayOrderId.Value;

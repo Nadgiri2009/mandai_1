@@ -13,6 +13,7 @@ CREATE TABLE Roles (
 
 CREATE TABLE Users (
     UserId          INT IDENTITY PRIMARY KEY,
+    EmployeeSerialNo INT NOT NULL UNIQUE,
     MobileNumber    VARCHAR(10) NOT NULL UNIQUE,
     PasswordHash    VARCHAR(200) NOT NULL,
     RoleId          INT NOT NULL FOREIGN KEY REFERENCES Roles(RoleId),
@@ -158,6 +159,16 @@ CREATE TABLE Payments (
     ConfirmedAt                            DATETIME2 NULL,
     CONSTRAINT UQ_Payments_ReceiptId UNIQUE (ReceiptId),
     CONSTRAINT FK_Payments_Receipts FOREIGN KEY (ReceiptId) REFERENCES Receipts(ReceiptId)
+);
+
+CREATE TABLE PendingReceiptPayments (
+    OrderId             VARCHAR(100) NOT NULL PRIMARY KEY,
+    UserId              INT NOT NULL FOREIGN KEY REFERENCES Users(UserId),
+    ReceiptDataJson     NVARCHAR(MAX) NOT NULL,
+    Status              VARCHAR(20) NOT NULL DEFAULT 'Pending',
+    ReceiptId           BIGINT NULL FOREIGN KEY REFERENCES Receipts(ReceiptId),
+    CreatedAt           DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CompletedAt         DATETIME2 NULL
 );
 
 CREATE TABLE SmsTemplates (
@@ -431,7 +442,7 @@ WHERE rt.TypeName IN ('Receipt', 'Pheri Parvana', 'Feri Parvana')
 
 CREATE TABLE FeriParvanaPermits (
     PermitId          BIGINT IDENTITY PRIMARY KEY,
-    PermitNumber      VARCHAR(50) NULL,
+    PermitNumber      VARCHAR(50) NOT NULL UNIQUE,
     CustomerId        INT NOT NULL FOREIGN KEY REFERENCES Customers(CustomerId),
     MarketId          INT NOT NULL FOREIGN KEY REFERENCES Markets(MarketId),
     DepartmentId      INT NULL FOREIGN KEY REFERENCES Departments(DepartmentId),

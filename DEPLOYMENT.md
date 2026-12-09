@@ -13,7 +13,9 @@ This project uses one classic ASP.NET Web Forms application:
 2. Publish or copy the application to the IIS site directory.
 3. Create the `MandaiSystemDb` database and run `database/schema.sql`.
    For an existing installation, run `database/ota_gale_parvana_configuration.sql`
-   to add the configurable OTA/Gale Parvana fee (initial value: ₹10).
+   to add the configurable OTA/Gale Parvana fee (initial value: ₹10), and
+   `database/pending_online_receipts.sql` to prepare online payment attempts
+   without creating receipt records before payment succeeds.
 4. Copy `ConnectionStrings.config.example` to `ConnectionStrings.config` beside
    `Web.config` and set the SQL Server connection string there.
    `ConnectionStrings.config` is excluded from source control; create it from
