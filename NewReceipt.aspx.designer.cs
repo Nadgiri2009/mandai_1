@@ -6,7 +6,7 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtCustomer;
         protected System.Web.UI.WebControls.Button btnVerifyRazorpay;
         protected System.Web.UI.WebControls.Literal ltPropertyLabel;
-        protected System.Web.UI.WebControls.Button btnNew;
+        protected System.Web.UI.WebControls.LinkButton btnNew;
         protected System.Web.UI.WebControls.HyperLink hlDownloadPdf;
         protected System.Web.UI.WebControls.Panel pnlProperty;
         protected System.Web.UI.WebControls.TextBox txtBusinessType;
@@ -26,7 +26,6 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtEmployee;
         protected System.Web.UI.WebControls.DropDownList ddlType;
         protected System.Web.UI.WebControls.Literal ltResultDetails;
-        protected System.Web.UI.WebControls.Button btnPrint;
         protected System.Web.UI.WebControls.TextBox txtBaseAmount;
         protected System.Web.UI.WebControls.Panel pnlForm;
         protected System.Web.UI.WebControls.Literal ltBreakdown;

@@ -13,6 +13,7 @@ namespace MandaiSystem
             var mobile = NormalizeMobile(txtMobile.Text);
             if (mobile.Length != 10)
             {
+                LogLoginFailure("Invalid mobile number format.");
                 lblMessage.Text = "Enter a valid 10-digit Mobile Number.";
                 return;
             }
@@ -26,6 +27,7 @@ namespace MandaiSystem
                     new SqlParameter("@Mobile", mobile));
                 if (userCheck.Rows.Count == 0)
                 {
+                    LogLoginFailure("Mobile number is not registered as an active user.");
                     lblMessage.Text = "This Mobile Number is not registered as an active user.";
                     return;
                 }
@@ -44,6 +46,7 @@ namespace MandaiSystem
                         "Your OTP Number is " + otp + ". Please enter the OTP to proceed. Thank you, Mandai Department.");
                     if (!sms.Success)
                     {
+                        LogLoginFailure("OTP delivery failed.");
                         lblMessage.CssClass = "error";
                         lblMessage.Text = "OTP SMS delivery failed: " + sms.Response;
                         return;
@@ -67,6 +70,7 @@ namespace MandaiSystem
             var otpValue = txtOtp.Text.Trim();
             if (otpValue.Length != 6)
             {
+                LogLoginFailure("OTP format was invalid.");
                 lblMessage.Text = "Enter the 6-digit OTP.";
                 return;
             }
@@ -78,6 +82,7 @@ namespace MandaiSystem
                 new SqlParameter("@Mobile", mobile)).Rows;
             if (row.Count == 0)
             {
+                LogLoginFailure("OTP was expired or not requested.");
                 lblMessage.Text = "OTP expired or not requested.";
                 return;
             }
@@ -85,6 +90,7 @@ namespace MandaiSystem
             int attempts = Convert.ToInt32(otpRow["Attempts"]);
             if (attempts >= 3)
             {
+                LogLoginFailure("OTP attempt limit reached.");
                 lblMessage.Text = "Too many attempts. Request a new OTP.";
                 return;
             }
@@ -92,6 +98,7 @@ namespace MandaiSystem
             {
                 Database.Execute("UPDATE OtpRequests SET Attempts=Attempts+1 WHERE OtpId=@OtpId",
                     new SqlParameter("@OtpId", otpRow["OtpId"]));
+                LogLoginFailure("OTP verification failed.");
                 lblMessage.Text = "Incorrect OTP.";
                 return;
             }
@@ -105,6 +112,7 @@ namespace MandaiSystem
                 new SqlParameter("@Mobile", mobile));
             if (user.Rows.Count == 0)
             {
+                LogLoginFailure("Account is not registered as an active user.");
                 lblMessage.Text = "This Mobile Number is not registered as an active user.";
                 return;
             }
@@ -119,7 +127,15 @@ namespace MandaiSystem
                 new SqlParameter("@Ip", Request.UserHostAddress ?? ""),
                 new SqlParameter("@Device", Request.UserAgent ?? ""));
             Security.SignIn(Convert.ToInt32(u["UserId"]), Convert.ToString(u["RoleName"]), Convert.ToString(u["FullName"]));
+            AuditLogger.Write(Context, "LOGIN", "User", Convert.ToString(u["UserId"]),
+                "User signed in successfully.", null, null, true, null);
             Response.Redirect("~/Dashboard.aspx");
+        }
+
+        void LogLoginFailure(string reason)
+        {
+            AuditLogger.Write(Context, "LOGIN", "User", null,
+                "Login attempt failed.", null, null, false, reason);
         }
 
         private static bool EqualsOtp(string hash, string otp)

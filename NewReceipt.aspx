@@ -52,11 +52,19 @@
     <asp:Button runat="server" ID="btnCancelRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnCancelRazorpay_Click" />
     <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card print-receipt">
         <h2>Receipt Generated</h2>
-        <p><strong><asp:Literal runat="server" ID="ltReceiptNumber" /></strong></p>
+        <p class="receipt-number"><span>Receipt No.</span><strong><asp:Literal runat="server" ID="ltReceiptNumber" /></strong></p>
         <asp:Literal runat="server" ID="ltResultDetails" />
-        <asp:Button runat="server" ID="btnPrint" CssClass="button" Text="Print" OnClientClick="window.print();return false;" />
-        <asp:HyperLink runat="server" ID="hlDownloadPdf" CssClass="button secondary" Text="Download PDF" Visible="false" />
-        <asp:Button runat="server" ID="btnNew" CssClass="button secondary" Text="New Receipt" OnClick="btnNew_Click" />
+        <div class="receipt-actions">
+            <button type="button" class="icon-action" onclick="window.print()" title="Print receipt" aria-label="Print receipt">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9V2h12v7H6zm10-2V4H8v3h8zM6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2v4H6v-4zm2 2h8v-5H8v5zm11-6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
+            </button>
+            <asp:HyperLink runat="server" ID="hlDownloadPdf" CssClass="icon-action" Visible="false" ToolTip="Download receipt PDF" aria-label="Download receipt PDF">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 2h9l5 5v15H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 2v4h4l-4-4zM7 13h10v2H7v-2zm0 4h10v2H7v-2zm-1-8v2h12V9H6z"/></svg>
+            </asp:HyperLink>
+            <asp:LinkButton runat="server" ID="btnNew" CssClass="icon-action" OnClick="btnNew_Click" ToolTip="Create new receipt" aria-label="Create new receipt">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            </asp:LinkButton>
+        </div>
     </asp:Panel>
     <script type="text/javascript">
         (function () {

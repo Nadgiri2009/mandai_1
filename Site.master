@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mandai Receipt &amp; Audit System</title>
-    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>?v=20261201-3" />
+    <link rel="stylesheet" href="<%= ResolveUrl("~/Styles/site.css") %>?v=20261201-4" />
     <asp:ContentPlaceHolder ID="HeadContent" runat="server" />
 </head>
 <body>
@@ -20,7 +20,7 @@
                     <asp:HyperLink runat="server" NavigateUrl="~/Dashboard.aspx" Text="Dashboard" />
                     <asp:HyperLink runat="server" NavigateUrl="~/NewReceipt.aspx" Text="Receipt" />
                     <asp:HyperLink runat="server" NavigateUrl="~/Receipts.aspx" Text="Receipts" />
-                    <asp:Panel runat="server" ID="AdminNav">
+                    <asp:Panel runat="server" ID="AuditNav">
                         <asp:HyperLink runat="server" NavigateUrl="~/AuditLogs.aspx" Text="Audit Logs" />
                     </asp:Panel>
                     <asp:HyperLink runat="server" NavigateUrl="~/Customers.aspx" Text="Customers" />

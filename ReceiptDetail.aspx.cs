@@ -35,51 +35,75 @@ namespace MandaiSystem
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
                   WHERE r.ReceiptId=@Id AND r.IsDeleted=0",
                 new SqlParameter("@Id", ReceiptId));
-            if (table.Rows.Count == 0) { lblMessage.Text = "Receipt not found."; return; }
+            if (table.Rows.Count == 0)
+            {
+                AuditLogger.Write(Context, "VIEW_FAILED", "Receipt", ReceiptId.ToString(),
+                    "Receipt details could not be opened.", null, null, false,
+                    "Receipt was not found or is no longer active.");
+                lblMessage.Text = "Receipt not found.";
+                return;
+            }
             var r = table.Rows[0];
             string typeName = Convert.ToString(r["TypeName"]);
             if (!Security.CanAccessReceiptType(typeName))
             {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Receipt", ReceiptId.ToString(),
+                    "Unauthorized attempt to view receipt details.", null, null, false,
+                    "Receipt type access denied.");
                 Response.StatusCode = 404;
                 Response.SuppressContent = true;
                 Context.ApplicationInstance.CompleteRequest();
                 return;
             }
             bool isPheriParvana = Security.IsPheriParvanaType(typeName);
+            AuditLogger.Write(Context, "VIEW", "Receipt", ReceiptId.ToString(),
+                "Receipt details viewed.",
+                null,
+                new System.Collections.Generic.Dictionary<string, object>
+                {
+                    { "receiptNumber", Convert.ToString(r["ReceiptNumber"]) },
+                    { "status", Convert.ToString(r["Status"]) }
+                }, true, null);
             ltNumber.Text = System.Web.HttpUtility.HtmlEncode(Convert.ToString(r["ReceiptNumber"]));
             hlDownloadPdf.NavigateUrl = ResolveUrl("~/ReceiptPdf.aspx?id=" + ReceiptId);
-            var details = new StringBuilder();
-            details.Append("<p><strong>Customer:</strong> ").Append(Encode(r["CustomerName"]))
-                .Append(" (").Append(Encode(r["MobileNumber"])).Append(")<br/>")
-                .Append("<strong>Market:</strong> ").Append(Encode(r["MarketName"])).Append("<br/>")
-                .Append("<strong>Receipt Type:</strong> ").Append(Encode(typeName)).Append("<br/>")
-                .Append("<strong>Employee:</strong> ").Append(Encode(r["EmployeeName"])).Append("<br/>");
+            var details = new StringBuilder("<dl class=\"receipt-summary\">");
+            details.Append("<div class=\"receipt-detail-row\"><dt>Customer</dt><dd>")
+                .Append(Encode(r["CustomerName"]))
+                .Append("<small class=\"receipt-subvalue\">").Append(Encode(r["MobileNumber"]))
+                .Append("</small></dd></div>");
+            AppendReceiptRow(details, "Market", Convert.ToString(r["MarketName"]));
+            AppendReceiptRow(details, "Receipt type", typeName);
+            AppendReceiptRow(details, "Collected by", Convert.ToString(r["EmployeeName"]));
             if (!isPheriParvana)
-                details.Append("<strong>OTA/Gale:</strong> ").Append(Encode(r["OtaGaleNo"])).Append("<br/>");
-            details.Append("<strong>Date:</strong> ").Append(Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"))
-                .Append("</p>");
+                AppendReceiptRow(details, "OTA/Gale", Convert.ToString(r["OtaGaleNo"]));
+            AppendReceiptRow(details, "Date", Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"));
 
             if (isPheriParvana)
             {
-                details.Append("<p><strong>Applicant Address:</strong> ").Append(Encode(r["ApplicantAddress"])).Append("<br/>")
-                    .Append("<strong>Business Type:</strong> ").Append(Encode(r["BusinessType"])).Append("<br/>")
-                    .Append("<strong>Validity:</strong> ").Append(FormatDate(r["LicenseValidFrom"]))
-                    .Append(" to ").Append(FormatDate(r["LicenseValidTo"])).Append("<br/>")
-                    .Append("<strong>Particulars:</strong> ").Append(Encode(r["Particulars"])).Append("</p>");
+                AppendReceiptRow(details, "Applicant address", Convert.ToString(r["ApplicantAddress"]));
+                AppendReceiptRow(details, "Business type", Convert.ToString(r["BusinessType"]));
+                AppendReceiptRow(details, "Validity",
+                    FormatDate(r["LicenseValidFrom"]) + " to " + FormatDate(r["LicenseValidTo"]));
+                AppendReceiptRow(details, "Particulars", Convert.ToString(r["Particulars"]));
             }
 
-            details.Append("<p>Base: &#8377;").Append(Convert.ToDecimal(r["BaseAmount"]).ToString("N2")).Append("<br/>")
-                .Append("CGST: &#8377;").Append(Convert.ToDecimal(r["CGSTAmount"]).ToString("N2")).Append("<br/>")
-                .Append("SGST: &#8377;").Append(Convert.ToDecimal(r["SGSTAmount"]).ToString("N2")).Append("<br/>")
-                .Append("Fee: &#8377;").Append(Convert.ToDecimal(r["ParvanaFeeAmount"]).ToString("N2")).Append("<br/>")
-                .Append("<strong>Total: &#8377;").Append(Convert.ToDecimal(r["TotalAmount"]).ToString("N2"))
-                .Append("</strong></p><p>").Append(Encode(r["AmountInWords"])).Append("</p>")
-                .Append("<p>Payment: ").Append(Encode(r["PaymentMode"])).Append(" &nbsp; Status: ")
-                .Append(Encode(r["Status"])).Append("</p>");
+            details.Append("</dl><section class=\"receipt-amounts\" aria-label=\"Receipt amount breakdown\">");
+            AppendAmountRow(details, "Base amount", r["BaseAmount"]);
+            AppendAmountRow(details, "CGST", r["CGSTAmount"]);
+            AppendAmountRow(details, "SGST", r["SGSTAmount"]);
+            AppendAmountRow(details, "Parvana fee", r["ParvanaFeeAmount"]);
+            details.Append("<div class=\"receipt-total\"><span>Total amount</span><strong>&#8377;")
+                .Append(Convert.ToDecimal(r["TotalAmount"]).ToString("N2"))
+                .Append("</strong></div></section>")
+                .Append("<p class=\"receipt-amount-words\"><span>Amount in words</span><strong>")
+                .Append(Encode(r["AmountInWords"])).Append("</strong></p>")
+                .Append("<div class=\"receipt-payment\"><div><span>Payment mode</span><strong>")
+                .Append(Encode(r["PaymentMode"])).Append("</strong></div><div><span>Status</span><strong class=\"receipt-status\">")
+                .Append(Encode(r["Status"])).Append("</strong></div></div>");
             if (isPheriParvana)
-                details.Append("<p><strong>Notice:</strong> Morning 6:00 AM to 11:00 AM, Evening 4:00 PM to 10:00 PM. " +
-                    "Apart from these hours, all handcarts must be kept at their respective residences " +
-                    "in accordance with Section 386(2).</p>");
+                details.Append("<p class=\"receipt-notice\"><strong>Notice:</strong> Morning 6:00 AM to 11:00 AM, " +
+                    "Evening 4:00 PM to 10:00 PM. Apart from these hours, all handcarts must be kept at their " +
+                    "respective residences in accordance with Section 386(2).</p>");
             ltDetails.Text = details.ToString();
             btnVoid.Visible = Security.CurrentRole() == "SuperAdmin" && Convert.ToString(r["Status"]) != "Void";
         }
@@ -87,12 +111,21 @@ namespace MandaiSystem
         protected void btnVoid_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
-            if (Security.CurrentRole() != "SuperAdmin" || !Security.CanAccessReceipt(ReceiptId)) return;
+            if (Security.CurrentRole() != "SuperAdmin" || !Security.CanAccessReceipt(ReceiptId))
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Receipt", ReceiptId.ToString(),
+                    "Unauthorized attempt to void a receipt.", null, null, false,
+                    "SuperAdmin role and receipt type access required.");
+                return;
+            }
             using (var connection = Database.OpenConnection())
             using (var transaction = connection.BeginTransaction())
             {
                 try
                 {
+                    string previousStatus;
+                    string receiptNumber;
+                    decimal totalAmount;
                     using (var get = new SqlCommand("SELECT ReceiptNumber,Status,MarketId,FinancialYear,TotalAmount FROM Receipts WHERE ReceiptId=@Id", connection, transaction))
                     {
                         get.Parameters.AddWithValue("@Id", ReceiptId);
@@ -100,6 +133,9 @@ namespace MandaiSystem
                         {
                             if (!reader.Read()) { lblMessage.Text = "Receipt not found."; transaction.Rollback(); return; }
                             if (Convert.ToString(reader["Status"]) == "Void") { lblMessage.Text = "Receipt is already void."; transaction.Rollback(); return; }
+                            receiptNumber = Convert.ToString(reader["ReceiptNumber"]);
+                            previousStatus = Convert.ToString(reader["Status"]);
+                            totalAmount = Convert.ToDecimal(reader["TotalAmount"]);
                             reader.Close();
                         }
                     }
@@ -110,17 +146,31 @@ namespace MandaiSystem
                         connection, transaction))
                     { update.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); update.Parameters.AddWithValue("@Id", ReceiptId); update.ExecuteNonQuery(); }
 
-                    using (var audit = new SqlCommand(
-                        @"INSERT INTO AuditLogs(UserId,Action,EntityType,EntityId,BeforeJson,AfterJson,IPAddress)
-                          VALUES(@UserId,'VOID','Receipt',@EntityId,'{""status"":""Paid""}','{""status"":""Void""}',@Ip)",
-                        connection, transaction))
-                    { audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); audit.Parameters.AddWithValue("@EntityId", ReceiptId.ToString()); audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? ""); audit.ExecuteNonQuery(); }
+                    AuditLogger.Write(connection, transaction, Context, "STATUS_CHANGE", "Receipt",
+                        ReceiptId.ToString(), "Receipt voided by an administrator.",
+                        new System.Collections.Generic.Dictionary<string, object>
+                        {
+                            { "receiptNumber", receiptNumber },
+                            { "status", previousStatus }
+                        },
+                        new System.Collections.Generic.Dictionary<string, object>
+                        {
+                            { "status", "Void" },
+                            { "totalAmount", totalAmount }
+                        }, true, null);
                     transaction.Commit();
                     LoadReceipt();
                     lblMessage.CssClass = "success";
                     lblMessage.Text = "Receipt voided.";
                 }
-                catch (Exception ex) { transaction.Rollback(); lblMessage.Text = ex.Message; }
+                catch (Exception ex)
+                {
+                    transaction.Rollback();
+                    AuditLogger.Write(Context, "STATUS_CHANGE_FAILED", "Receipt", ReceiptId.ToString(),
+                        "Receipt void operation failed.", null, null, false,
+                        "Void transaction did not complete.");
+                    lblMessage.Text = ex.Message;
+                }
             }
         }
 
@@ -136,6 +186,23 @@ namespace MandaiSystem
             return value == null || value == DBNull.Value
                 ? ""
                 : Convert.ToDateTime(value).ToString("dd-MM-yyyy");
+        }
+
+        static void AppendReceiptRow(StringBuilder html, string label, string value)
+        {
+            html.Append("<div class=\"receipt-detail-row\"><dt>")
+                .Append(System.Web.HttpUtility.HtmlEncode(label))
+                .Append("</dt><dd>").Append(System.Web.HttpUtility.HtmlEncode(value ?? ""))
+                .Append("</dd></div>");
+        }
+
+        static void AppendAmountRow(StringBuilder html, string label, object value)
+        {
+            html.Append("<div class=\"receipt-amount-line\"><span>")
+                .Append(System.Web.HttpUtility.HtmlEncode(label))
+                .Append("</span><strong>&#8377;")
+                .Append(Convert.ToDecimal(value).ToString("N2"))
+                .Append("</strong></div>");
         }
     }
 }

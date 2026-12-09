@@ -15,7 +15,9 @@ This project uses one classic ASP.NET Web Forms application:
    For an existing installation, run `database/ota_gale_parvana_configuration.sql`
    to add the configurable OTA/Gale Parvana fee (initial value: ₹10), and
    `database/pending_online_receipts.sql` to prepare online payment attempts
-   without creating receipt records before payment succeeds.
+   without creating receipt records before payment succeeds. Run
+   `database/audit_log_enhancements.sql` to add audit metadata and enforce
+   append-only audit entries.
 4. Copy `ConnectionStrings.config.example` to `ConnectionStrings.config` beside
    `Web.config` and set the SQL Server connection string there.
    `ConnectionStrings.config` is excluded from source control; create it from

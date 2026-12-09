@@ -600,11 +600,18 @@ namespace MandaiSystem
                         }
                     }
 
-                    using (var audit = new SqlCommand(
-                        @"INSERT INTO AuditLogs(UserId,Action,EntityType,EntityId,AfterJson,IPAddress)
-                          VALUES(@UserId,'CREATE','Receipt',@EntityId,@AfterJson,@Ip)",
-                        connection, transaction))
-                    { audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); audit.Parameters.AddWithValue("@EntityId", receiptId.ToString()); audit.Parameters.AddWithValue("@AfterJson", "{\"receiptNumber\":\"" + receiptNumber + "\"}"); audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? ""); audit.ExecuteNonQuery(); }
+                    AuditLogger.Write(connection, transaction, Context, "CREATE", "Receipt",
+                        receiptId.ToString(), "Receipt created after payment was accepted.", null,
+                        new System.Collections.Generic.Dictionary<string, object>
+                        {
+                            { "receiptNumber", receiptNumber },
+                            { "receiptType", typeName },
+                            { "customerId", customerId },
+                            { "marketId", marketId },
+                            { "totalAmount", total },
+                            { "paymentMode", paymentMode },
+                            { "status", "Paid" }
+                        }, true, null);
 
                     if (isVerifiedOnlinePayment)
                     {
@@ -632,23 +639,9 @@ namespace MandaiSystem
                     pnlForm.Visible = false;
                     pnlResult.Visible = true;
                     ltReceiptNumber.Text = receiptNumber;
-                    ltResultDetails.Text = "<p>Base: ₹" + baseAmount.ToString("N2") + "<br/>CGST: ₹" + cgst.ToString("N2") +
-                        "<br/>SGST: ₹" + sgst.ToString("N2") + "<br/>Fee: ₹" + parvana.ToString("N2") +
-                        "<br/><strong>Total: ₹" + total.ToString("N2") + "</strong></p>";
-                    if (isPheriParvana)
-                    {
-                        ltResultDetails.Text += "<p><strong>Applicant Address:</strong> " +
-                            System.Web.HttpUtility.HtmlEncode(txtAddress.Text.Trim()) +
-                            "<br/><strong>Business Type:</strong> " +
-                            System.Web.HttpUtility.HtmlEncode(txtBusinessType.Text.Trim()) +
-                            "<br/><strong>Validity:</strong> " + pheriValidFrom.ToString("dd-MM-yyyy") +
-                            " to " + GetFinancialYearEnd(pheriValidFrom).ToString("dd-MM-yyyy") +
-                            "<br/><strong>Particulars:</strong> " +
-                            System.Web.HttpUtility.HtmlEncode(txtParticulars.Text.Trim()) + "</p>" +
-                            "<p><strong>Notice:</strong> Morning 6:00 AM to 11:00 AM, Evening 4:00 PM to 10:00 PM. " +
-                            "Apart from these hours, all handcarts must be kept at their respective residences " +
-                            "in accordance with Section 386(2).</p>";
-                    }
+                    ltResultDetails.Text = BuildReceiptDetails(
+                        baseAmount, cgst, sgst, parvana, total, isPheriParvana,
+                        txtAddress.Text, txtBusinessType.Text, pheriValidFrom, txtParticulars.Text);
                     if (paymentMode == "Cash" || isVerifiedOnlinePayment)
                     {
                         var smsResult = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, false);
@@ -658,6 +651,13 @@ namespace MandaiSystem
                 catch (Exception ex)
                 {
                     if (!committed) transaction.Rollback();
+                    AuditLogger.Write(Context,
+                        committed ? "POST_PAYMENT_PROCESSING_FAILED" : "CREATE_FAILED",
+                        "Receipt", null,
+                        committed ? "Receipt post-payment processing failed." : "Receipt creation failed.",
+                        null, null, false,
+                        committed ? "Receipt was committed but subsequent processing failed."
+                            : "Receipt transaction did not complete.");
                     lblMessage.CssClass = "error";
                     lblMessage.Text = committed
                         ? "Receipt was saved, but post-payment processing failed: " + ex.Message
@@ -674,6 +674,52 @@ namespace MandaiSystem
             lblMessage.Text = result.Message;
         }
 
+        string BuildReceiptDetails(
+            decimal baseAmount, decimal cgst, decimal sgst, decimal fee, decimal total,
+            bool isPheriParvana, string address, string businessType, DateTime validFrom,
+            string particulars)
+        {
+            var html = new System.Text.StringBuilder();
+            html.Append("<dl class=\"receipt-summary\">");
+            AppendReceiptDetail(html, "Base amount", "₹" + baseAmount.ToString("N2"), true);
+            AppendReceiptDetail(html, "CGST", "₹" + cgst.ToString("N2"), true);
+            AppendReceiptDetail(html, "SGST", "₹" + sgst.ToString("N2"), true);
+            AppendReceiptDetail(html, "Fee", "₹" + fee.ToString("N2"), true);
+            html.Append("<div class=\"receipt-detail-row receipt-total\"><dt>Total</dt><dd>₹")
+                .Append(total.ToString("N2"))
+                .Append("</dd></div>");
+
+            if (isPheriParvana)
+            {
+                AppendReceiptDetail(html, "Applicant address", address);
+                AppendReceiptDetail(html, "Business type", businessType);
+                AppendReceiptDetail(html, "Validity",
+                    validFrom.ToString("dd-MM-yyyy") + " to " + GetFinancialYearEnd(validFrom).ToString("dd-MM-yyyy"));
+                AppendReceiptDetail(html, "Particulars", particulars);
+            }
+
+            html.Append("</dl>");
+            if (isPheriParvana)
+            {
+                html.Append("<p class=\"receipt-notice\"><strong>Notice:</strong> Morning 6:00 AM to 11:00 AM, ")
+                    .Append("Evening 4:00 PM to 10:00 PM. Apart from these hours, all handcarts must be kept ")
+                    .Append("at their respective residences in accordance with Section 386(2).</p>");
+            }
+            return html.ToString();
+        }
+
+        static void AppendReceiptDetail(System.Text.StringBuilder html, string label, string value, bool isAmount = false)
+        {
+            html.Append("<div class=\"receipt-detail-row\"><dt>")
+                .Append(System.Web.HttpUtility.HtmlEncode(label))
+                .Append("</dt><dd");
+            if (isAmount)
+                html.Append(" class=\"receipt-money\"");
+            html.Append(">")
+                .Append(System.Web.HttpUtility.HtmlEncode(value ?? ""))
+                .Append("</dd></div>");
+        }
+
         void StartRazorpayPayment(PendingRazorpayReceipt receipt)
         {
             try
@@ -687,12 +733,30 @@ namespace MandaiSystem
                 receipt.OrderId = gateway.OrderId;
                 receipt.OrderResponseJson = gateway.ResponseJson;
 
-                Database.Execute(
-                    @"INSERT INTO PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
-                      VALUES(@OrderId,@UserId,@ReceiptDataJson,'Pending')",
-                    new SqlParameter("@OrderId", gateway.OrderId),
-                    new SqlParameter("@UserId", receipt.UserId),
-                    new SqlParameter("@ReceiptDataJson", new JavaScriptSerializer().Serialize(receipt)));
+                using (var connection = Database.OpenConnection())
+                using (var transaction = connection.BeginTransaction())
+                {
+                    using (var insert = new SqlCommand(
+                        @"INSERT INTO PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
+                          VALUES(@OrderId,@UserId,@ReceiptDataJson,'Pending')",
+                        connection, transaction))
+                    {
+                        insert.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = gateway.OrderId;
+                        insert.Parameters.Add("@UserId", SqlDbType.Int).Value = receipt.UserId;
+                        insert.Parameters.Add("@ReceiptDataJson", SqlDbType.NVarChar, -1).Value =
+                            new JavaScriptSerializer().Serialize(receipt);
+                        insert.ExecuteNonQuery();
+                    }
+                    AuditLogger.Write(connection, transaction, Context, "PAYMENT_INITIATED",
+                        "OnlinePayment", gateway.OrderId,
+                        "Online payment was initiated; no receipt has been created yet.", null,
+                        new System.Collections.Generic.Dictionary<string, object>
+                        {
+                            { "amount", receipt.TotalAmount },
+                            { "status", "Pending" }
+                        }, true, null);
+                    transaction.Commit();
+                }
 
                 hdnRazorpayOrderId.Value = gateway.OrderId;
                 pnlResult.Visible = false;
@@ -718,6 +782,9 @@ namespace MandaiSystem
             }
             catch (Exception ex)
             {
+                AuditLogger.Write(Context, "PAYMENT_INITIATION_FAILED", "OnlinePayment", null,
+                    "Online payment could not be initiated.", null, null, false,
+                    "Gateway order creation or setup failed.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "Could not start online payment: " + ex.Message;
             }
@@ -726,11 +793,27 @@ namespace MandaiSystem
         protected void btnCancelRazorpay_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
-            Database.Execute(
-                @"UPDATE PendingReceiptPayments SET Status='Cancelled',ReceiptDataJson=N'{}'
-                  WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
-                new SqlParameter("@OrderId", hdnRazorpayOrderId.Value),
-                new SqlParameter("@UserId", Security.CurrentUserId()));
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                int updated;
+                using (var command = new SqlCommand(
+                    @"UPDATE PendingReceiptPayments SET Status='Cancelled',ReceiptDataJson=N'{}'
+                      WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = hdnRazorpayOrderId.Value;
+                    command.Parameters.Add("@UserId", SqlDbType.Int).Value = Security.CurrentUserId();
+                    updated = command.ExecuteNonQuery();
+                }
+                if (updated > 0)
+                    AuditLogger.Write(connection, transaction, Context, "PAYMENT_CANCELLED",
+                        "OnlinePayment", hdnRazorpayOrderId.Value,
+                        "User cancelled the online payment.", null,
+                        new System.Collections.Generic.Dictionary<string, object> { { "status", "Cancelled" } },
+                        true, null);
+                transaction.Commit();
+            }
             DeleteRazorpayAttempt(hdnRazorpayOrderId.Value);
             Response.Redirect("~/Dashboard.aspx", false);
             Context.ApplicationInstance.CompleteRequest();
@@ -777,6 +860,9 @@ namespace MandaiSystem
             if (string.IsNullOrWhiteSpace(orderId) || string.IsNullOrWhiteSpace(paymentId) ||
                 string.IsNullOrWhiteSpace(signature))
             {
+                AuditLogger.Write(Context, "PAYMENT_VERIFICATION_FAILED", "OnlinePayment", orderId,
+                    "Online payment verification details were incomplete.", null, null, false,
+                    "Required verification fields were missing.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "Razorpay verification details are incomplete.";
                 return;
@@ -784,6 +870,9 @@ namespace MandaiSystem
 
             if (!RazorpayGateway.VerifySignature(orderId, paymentId, signature))
             {
+                AuditLogger.Write(Context, "PAYMENT_VERIFICATION_FAILED", "OnlinePayment", orderId,
+                    "Online payment signature verification failed.", null, null, false,
+                    "Gateway signature verification failed.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "Razorpay payment verification failed.";
                 return;
@@ -797,6 +886,9 @@ namespace MandaiSystem
                 new SqlParameter("@UserId", Security.CurrentUserId()));
             if (intent.Rows.Count == 0)
             {
+                AuditLogger.Write(Context, "PAYMENT_VERIFICATION_FAILED", "OnlinePayment", orderId,
+                    "Online payment did not match a pending receipt.", null, null, false,
+                    "No pending payment was found for this user and order.");
                 btnVerifyLegacyRazorpay_Click(sender, e);
                 return;
             }
@@ -829,6 +921,10 @@ namespace MandaiSystem
 
             if (status != "Pending")
             {
+                AuditLogger.Write(Context, "PAYMENT_VERIFICATION_FAILED", "OnlinePayment", orderId,
+                    "Online payment was submitted for a request that is no longer pending.",
+                    new System.Collections.Generic.Dictionary<string, object> { { "status", status } },
+                    null, false, "Payment request was not pending.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "This payment request is no longer pending.";
                 return;
@@ -842,6 +938,9 @@ namespace MandaiSystem
             }
             catch (Exception ex)
             {
+                AuditLogger.Write(Context, "PAYMENT_VERIFICATION_FAILED", "OnlinePayment", orderId,
+                    "Saved online payment details could not be loaded.", null, null, false,
+                    "Pending payment data could not be deserialized.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "Could not load the saved payment details: " + ex.Message;
                 return;
@@ -853,6 +952,9 @@ namespace MandaiSystem
                 (Security.IsPheriParvanaType(pendingReceipt.TypeName) &&
                  !Security.IsPheriParvanaAuthorized()))
             {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "OnlinePayment", orderId,
+                    "Unauthorized attempt to complete an online receipt.", null, null, false,
+                    "Payment ownership or receipt type authorization failed.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "You are not authorized to complete this receipt.";
                 return;
@@ -1035,16 +1137,14 @@ namespace MandaiSystem
                         updatePayment.Parameters.AddWithValue("@ReceiptId", receiptId);
                         updatePayment.ExecuteNonQuery();
                     }
-                    using (var audit = new SqlCommand(
-                        @"INSERT INTO AuditLogs(UserId,Action,EntityType,EntityId,BeforeJson,AfterJson,IPAddress)
-                          VALUES(@UserId,'PAYMENT_SUCCESS','Receipt',@EntityId,'{""status"":""Pending""}','{""status"":""Paid""}',@Ip)",
-                        connection, transaction))
-                    {
-                        audit.Parameters.AddWithValue("@UserId", Security.CurrentUserId());
-                        audit.Parameters.AddWithValue("@EntityId", receiptId.ToString());
-                        audit.Parameters.AddWithValue("@Ip", Request.UserHostAddress ?? "");
-                        audit.ExecuteNonQuery();
-                    }
+                    AuditLogger.Write(connection, transaction, Context, "STATUS_CHANGE", "Receipt",
+                        receiptId.ToString(), "Online payment was verified and receipt marked paid.",
+                        new System.Collections.Generic.Dictionary<string, object> { { "status", currentStatus } },
+                        new System.Collections.Generic.Dictionary<string, object>
+                        {
+                            { "status", "Paid" },
+                            { "receiptNumber", finalNumber }
+                        }, true, null);
                     transaction.Commit();
                     paymentCommitted = true;
                     pnlForm.Visible = false;
@@ -1059,6 +1159,14 @@ namespace MandaiSystem
                 {
                     if (!paymentCommitted)
                         transaction.Rollback();
+                    AuditLogger.Write(Context,
+                        paymentCommitted ? "POST_PAYMENT_PROCESSING_FAILED" : "PAYMENT_VERIFICATION_FAILED",
+                        paymentCommitted ? "Receipt" : "OnlinePayment",
+                        paymentCommitted ? null : orderId,
+                        paymentCommitted ? "Post-payment processing failed." : "Online payment could not be finalized.",
+                        null, null, false,
+                        paymentCommitted ? "Payment was confirmed but subsequent processing failed."
+                            : "Receipt/payment transaction failed.");
                     lblMessage.CssClass = "error";
                     lblMessage.Text = paymentCommitted
                         ? "Payment was confirmed, but post-payment processing failed: " + ex.Message

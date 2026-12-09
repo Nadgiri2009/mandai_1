@@ -10,7 +10,13 @@ namespace MandaiSystem
         protected void Page_Load(object sender, EventArgs e)
         {
             if (Security.CurrentRole() != "SuperAdmin" && Security.CurrentRole() != "Admin")
-            { Response.Redirect("~/Dashboard.aspx"); return; }
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Masters", null,
+                    "Unauthorized attempt to open master data management.",
+                    null, null, false, "Administrator role required.");
+                Response.Redirect("~/Dashboard.aspx");
+                return;
+            }
             if (!IsPostBack)
             {
                 LoadMarkets();
@@ -120,6 +126,18 @@ namespace MandaiSystem
                             history.Parameters.Add("@UserId", SqlDbType.Int).Value = Security.CurrentUserId();
                             history.ExecuteNonQuery();
                         }
+
+                        AuditLogger.Write(connection, transaction, Context, "UPDATE",
+                            "OtaGaleParvanaConfiguration", "1",
+                            "OTA/Gale Parvana fee changed.",
+                            new System.Collections.Generic.Dictionary<string, object>
+                            {
+                                { "feeAmount", previousFee }
+                            },
+                            new System.Collections.Generic.Dictionary<string, object>
+                            {
+                                { "feeAmount", fee }
+                            }, true, null);
                     }
                     transaction.Commit();
                 }
@@ -132,6 +150,9 @@ namespace MandaiSystem
             }
             catch (Exception ex)
             {
+                AuditLogger.Write(Context, "UPDATE_FAILED", "OtaGaleParvanaConfiguration", "1",
+                    "OTA/Gale Parvana fee update failed.", null, null, false,
+                    "Fee update transaction did not complete.");
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "Could not save the OTA/Gale Parvana fee: " + ex.Message;
             }
@@ -146,25 +167,52 @@ namespace MandaiSystem
         {
             if (string.IsNullOrWhiteSpace(txtMarketCode.Text) || string.IsNullOrWhiteSpace(txtMarketName.Text))
             { lblMessage.Text="Market code and name are required."; return; }
-            if (string.IsNullOrEmpty(hfMarketId.Value))
-                Database.Execute(
-                    @"INSERT INTO Markets(MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive)
-                      VALUES(@Code,@Name,@NameMr,@Address,@Ward,1)",
-                    new SqlParameter("@Code",txtMarketCode.Text.Trim().ToUpperInvariant()),
-                    new SqlParameter("@Name",txtMarketName.Text.Trim()),
-                    new SqlParameter("@NameMr",(object)txtMarketNameMr.Text.Trim()),
-                    new SqlParameter("@Address",(object)txtAddress.Text.Trim()),
-                    new SqlParameter("@Ward",(object)txtWard.Text.Trim()));
-            else
-                Database.Execute(
-                    @"UPDATE Markets SET MarketCode=@Code,MarketName=@Name,MarketNameMr=@NameMr,
-                      Address=@Address,Ward=@Ward WHERE MarketId=@Id",
-                    new SqlParameter("@Code",txtMarketCode.Text.Trim().ToUpperInvariant()),
-                    new SqlParameter("@Name",txtMarketName.Text.Trim()),
-                    new SqlParameter("@NameMr",(object)txtMarketNameMr.Text.Trim()),
-                    new SqlParameter("@Address",(object)txtAddress.Text.Trim()),
-                    new SqlParameter("@Ward",(object)txtWard.Text.Trim()),
-                    new SqlParameter("@Id",hfMarketId.Value));
+            bool isCreate = string.IsNullOrEmpty(hfMarketId.Value);
+            int marketId = isCreate ? 0 : Convert.ToInt32(hfMarketId.Value);
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                var before = isCreate ? null : ReadAuditValues(connection, transaction,
+                    @"SELECT MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive
+                      FROM Markets WHERE MarketId=@Id", marketId);
+                var values = new System.Collections.Generic.Dictionary<string, object>
+                {
+                    { "MarketCode", txtMarketCode.Text.Trim().ToUpperInvariant() },
+                    { "MarketName", txtMarketName.Text.Trim() },
+                    { "MarketNameMr", AuditValue(txtMarketNameMr.Text) },
+                    { "Address", AuditValue(txtAddress.Text) },
+                    { "Ward", AuditValue(txtWard.Text) },
+                    { "IsActive", true }
+                };
+                using (var command = new SqlCommand(isCreate
+                    ? @"INSERT INTO Markets(MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive)
+                        VALUES(@Code,@Name,@NameMr,@Address,@Ward,1); SELECT CAST(SCOPE_IDENTITY() AS INT);"
+                    : @"UPDATE Markets SET MarketCode=@Code,MarketName=@Name,MarketNameMr=@NameMr,
+                        Address=@Address,Ward=@Ward WHERE MarketId=@Id",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@Code", SqlDbType.VarChar, 10).Value = values["MarketCode"];
+                    command.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = values["MarketName"];
+                    command.Parameters.Add("@NameMr", SqlDbType.NVarChar, 150).Value = DbValue(values["MarketNameMr"]);
+                    command.Parameters.Add("@Address", SqlDbType.NVarChar, 300).Value = DbValue(values["Address"]);
+                    command.Parameters.Add("@Ward", SqlDbType.NVarChar, 50).Value = DbValue(values["Ward"]);
+                    if (isCreate)
+                        marketId = Convert.ToInt32(command.ExecuteScalar());
+                    else
+                    {
+                        command.Parameters.Add("@Id", SqlDbType.Int).Value = marketId;
+                        if (command.ExecuteNonQuery() != 1)
+                            throw new InvalidOperationException("The market could not be updated.");
+                    }
+                }
+                var after = isCreate ? values : ReadAuditValues(connection, transaction,
+                    @"SELECT MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive
+                      FROM Markets WHERE MarketId=@Id", marketId);
+                AuditLogger.Write(connection, transaction, Context, isCreate ? "CREATE" : "UPDATE",
+                    "Market", marketId.ToString(), isCreate ? "Market created." : "Market details updated.",
+                    before, after, true, null);
+                transaction.Commit();
+            }
             hfMarketId.Value=""; txtMarketCode.Text=""; txtMarketName.Text=""; txtMarketNameMr.Text=""; txtAddress.Text=""; txtWard.Text="";
             lblMessage.CssClass="success"; lblMessage.Text="Market saved.";
             LoadMarkets();
@@ -180,8 +228,33 @@ namespace MandaiSystem
             }
             if(e.CommandName=="DeleteMarket")
             {
-                try { Database.Execute("DELETE FROM Markets WHERE MarketId=@Id",new SqlParameter("@Id",id)); LoadMarkets(); }
-                catch(Exception ex){lblMessage.Text="Could not delete market: "+ex.Message;}
+                try
+                {
+                    using (var connection = Database.OpenConnection())
+                    using (var transaction = connection.BeginTransaction())
+                    {
+                        var before = ReadAuditValues(connection, transaction,
+                            @"SELECT MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive
+                              FROM Markets WHERE MarketId=@Id", id);
+                        using (var delete = new SqlCommand("DELETE FROM Markets WHERE MarketId=@Id", connection, transaction))
+                        {
+                            delete.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+                            if (delete.ExecuteNonQuery() != 1)
+                                throw new InvalidOperationException("The market could not be deleted.");
+                        }
+                        AuditLogger.Write(connection, transaction, Context, "DELETE", "Market", id.ToString(),
+                            "Market deleted.", before, null, true, null);
+                        transaction.Commit();
+                    }
+                    LoadMarkets();
+                }
+                catch(Exception ex)
+                {
+                    AuditLogger.Write(Context, "DELETE_FAILED", "Market", id.ToString(),
+                        "Market deletion failed.", null, null, false,
+                        "The market could not be deleted.");
+                    lblMessage.Text="Could not delete market: "+ex.Message;
+                }
             }
         }
 
@@ -193,12 +266,39 @@ namespace MandaiSystem
             decimal? fixedBase=decimal.TryParse(txtFixedBase.Text,out baseAmount)?(decimal?)baseAmount:null;
             decimal? fixedCgst=decimal.TryParse(txtFixedCgst.Text,out cgst)?(decimal?)cgst:null;
             decimal? fixedSgst=decimal.TryParse(txtFixedSgst.Text,out sgst)?(decimal?)sgst:null;
-            if(string.IsNullOrEmpty(hfTypeId.Value))
-                Database.Execute("INSERT INTO ReceiptTypes(TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount) VALUES(@Name,1,@Base,@CGST,@SGST)",
-                    new SqlParameter("@Name",txtTypeName.Text.Trim()),new SqlParameter("@Base",(object)fixedBase??DBNull.Value),new SqlParameter("@CGST",(object)fixedCgst??DBNull.Value),new SqlParameter("@SGST",(object)fixedSgst??DBNull.Value));
-            else
-                Database.Execute("UPDATE ReceiptTypes SET TypeName=@Name,FixedBaseAmount=@Base,FixedCGSTAmount=@CGST,FixedSGSTAmount=@SGST WHERE ReceiptTypeId=@Id",
-                    new SqlParameter("@Name",txtTypeName.Text.Trim()),new SqlParameter("@Base",(object)fixedBase??DBNull.Value),new SqlParameter("@CGST",(object)fixedCgst??DBNull.Value),new SqlParameter("@SGST",(object)fixedSgst??DBNull.Value),new SqlParameter("@Id",hfTypeId.Value));
+            bool isCreate=string.IsNullOrEmpty(hfTypeId.Value);
+            int typeId=isCreate?0:Convert.ToInt32(hfTypeId.Value);
+            using(var connection=Database.OpenConnection())
+            using(var transaction=connection.BeginTransaction())
+            {
+                var before=isCreate?null:ReadAuditValues(connection,transaction,
+                    "SELECT TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",typeId);
+                var values=new System.Collections.Generic.Dictionary<string,object>
+                {
+                    {"TypeName",txtTypeName.Text.Trim()},{"IsActive",true},
+                    {"FixedBaseAmount",fixedBase},{"FixedCGSTAmount",fixedCgst},{"FixedSGSTAmount",fixedSgst}
+                };
+                using(var command=new SqlCommand(isCreate
+                    ? "INSERT INTO ReceiptTypes(TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount) VALUES(@Name,1,@Base,@CGST,@SGST); SELECT CAST(SCOPE_IDENTITY() AS INT);"
+                    : "UPDATE ReceiptTypes SET TypeName=@Name,FixedBaseAmount=@Base,FixedCGSTAmount=@CGST,FixedSGSTAmount=@SGST WHERE ReceiptTypeId=@Id",connection,transaction))
+                {
+                    command.Parameters.Add("@Name",SqlDbType.NVarChar,50).Value=values["TypeName"];
+                    command.Parameters.Add("@Base",SqlDbType.Decimal).Value=(object)fixedBase??DBNull.Value;
+                    command.Parameters.Add("@CGST",SqlDbType.Decimal).Value=(object)fixedCgst??DBNull.Value;
+                    command.Parameters.Add("@SGST",SqlDbType.Decimal).Value=(object)fixedSgst??DBNull.Value;
+                    if(isCreate)typeId=Convert.ToInt32(command.ExecuteScalar());
+                    else
+                    {
+                        command.Parameters.Add("@Id",SqlDbType.Int).Value=typeId;
+                        if(command.ExecuteNonQuery()!=1)throw new InvalidOperationException("The receipt type could not be updated.");
+                    }
+                }
+                var after=isCreate?values:ReadAuditValues(connection,transaction,
+                    "SELECT TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",typeId);
+                AuditLogger.Write(connection,transaction,Context,isCreate?"CREATE":"UPDATE","ReceiptType",typeId.ToString(),
+                    isCreate?"Receipt type created.":"Receipt type updated.",before,after,true,null);
+                transaction.Commit();
+            }
             hfTypeId.Value=""; txtTypeName.Text=""; txtFixedBase.Text=""; txtFixedCgst.Text=""; txtFixedSgst.Text="";
             lblMessage.CssClass="success";lblMessage.Text="Receipt type saved.";LoadTypes();
         }
@@ -224,8 +324,31 @@ namespace MandaiSystem
             if(!decimal.TryParse(txtCgst.Text,out cgst)||!decimal.TryParse(txtSgst.Text,out sgst)||!decimal.TryParse(txtParvana.Text,out fee)||!DateTime.TryParse(txtEffective.Text,out effective))
             {lblMessage.Text="Enter valid GST values and effective date.";return;}
             object marketId=string.IsNullOrEmpty(ddlGstMarket.SelectedValue)?(object)DBNull.Value:ddlGstMarket.SelectedValue;
-            Database.Execute("INSERT INTO GSTConfiguration(MarketId,CGSTPercent,SGSTPercent,ParvanaFeeAmount,EffectiveFrom) VALUES(@MarketId,@CGST,@SGST,@Parvana,@Effective)",
-                new SqlParameter("@MarketId",marketId),new SqlParameter("@CGST",cgst),new SqlParameter("@SGST",sgst),new SqlParameter("@Parvana",fee),new SqlParameter("@Effective",effective));
+            using(var connection=Database.OpenConnection())
+            using(var transaction=connection.BeginTransaction())
+            {
+                int configId;
+                using(var insert=new SqlCommand(
+                    @"INSERT INTO GSTConfiguration(MarketId,CGSTPercent,SGSTPercent,ParvanaFeeAmount,EffectiveFrom)
+                      VALUES(@MarketId,@CGST,@SGST,@Parvana,@Effective); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                    connection,transaction))
+                {
+                    insert.Parameters.Add("@MarketId",SqlDbType.Int).Value=marketId;
+                    insert.Parameters.Add("@CGST",SqlDbType.Decimal).Value=cgst;
+                    insert.Parameters.Add("@SGST",SqlDbType.Decimal).Value=sgst;
+                    insert.Parameters.Add("@Parvana",SqlDbType.Decimal).Value=fee;
+                    insert.Parameters.Add("@Effective",SqlDbType.Date).Value=effective.Date;
+                    configId=Convert.ToInt32(insert.ExecuteScalar());
+                }
+                var values=new System.Collections.Generic.Dictionary<string,object>
+                {
+                    {"marketId",marketId==DBNull.Value?null:marketId},
+                    {"cgstPercent",cgst},{"sgstPercent",sgst},{"parvanaFeeAmount",fee},{"effectiveFrom",effective.Date}
+                };
+                AuditLogger.Write(connection,transaction,Context,"CREATE","GSTConfiguration",configId.ToString(),
+                    "GST configuration created.",null,values,true,null);
+                transaction.Commit();
+            }
             lblMessage.CssClass="success";lblMessage.Text="GST configuration saved.";LoadGst();
         }
 
@@ -254,9 +377,11 @@ namespace MandaiSystem
                         employeeSerialNo = Convert.ToInt32(serialCommand.ExecuteScalar());
                     }
 
+                    int userId;
                     using (var insertCommand = new SqlCommand(
                         @"INSERT INTO dbo.Users(EmployeeSerialNo,MobileNumber,PasswordHash,RoleId,FullName,Email,IsActive)
-                          VALUES(@EmployeeSerialNo,@Mobile,@Password,@RoleId,@Name,@Email,1)",
+                          VALUES(@EmployeeSerialNo,@Mobile,@Password,@RoleId,@Name,@Email,1);
+                          SELECT CAST(SCOPE_IDENTITY() AS INT);",
                         connection, transaction))
                     {
                         insertCommand.Parameters.Add("@EmployeeSerialNo", SqlDbType.Int).Value = employeeSerialNo;
@@ -265,16 +390,47 @@ namespace MandaiSystem
                         insertCommand.Parameters.Add("@RoleId", SqlDbType.Int).Value = Convert.ToInt32(ddlEmployeeRole.SelectedValue);
                         insertCommand.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = txtEmployeeName.Text.Trim();
                         insertCommand.Parameters.Add("@Email", SqlDbType.VarChar, 150).Value = txtEmployeeEmail.Text.Trim();
-                        insertCommand.ExecuteNonQuery();
+                        userId = Convert.ToInt32(insertCommand.ExecuteScalar());
                     }
 
+                    var values = ReadAuditValues(connection, transaction,
+                        @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
+                          FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                          WHERE u.UserId=@Id", userId);
+                    AuditLogger.Write(connection, transaction, Context, "CREATE", "Employee",
+                        userId.ToString(), "Employee account created.", null, values, true, null);
                     transaction.Commit();
                 }
             }
             else
             {
-                Database.Execute("UPDATE Users SET MobileNumber=@Mobile,RoleId=@RoleId,FullName=@Name,Email=@Email,UpdatedAt=SYSUTCDATETIME() WHERE UserId=@Id",
-                    new SqlParameter("@Mobile",digits),new SqlParameter("@RoleId",ddlEmployeeRole.SelectedValue),new SqlParameter("@Name",txtEmployeeName.Text.Trim()),new SqlParameter("@Email",(object)txtEmployeeEmail.Text.Trim()),new SqlParameter("@Id",hfEmployeeId.Value));
+                int userId=Convert.ToInt32(hfEmployeeId.Value);
+                using(var connection=Database.OpenConnection())
+                using(var transaction=connection.BeginTransaction())
+                {
+                    var before=ReadAuditValues(connection,transaction,
+                        @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
+                          FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                          WHERE u.UserId=@Id",userId);
+                    using(var update=new SqlCommand(
+                        "UPDATE Users SET MobileNumber=@Mobile,RoleId=@RoleId,FullName=@Name,Email=@Email,UpdatedAt=SYSUTCDATETIME() WHERE UserId=@Id",
+                        connection,transaction))
+                    {
+                        update.Parameters.Add("@Mobile",SqlDbType.VarChar,10).Value=digits;
+                        update.Parameters.Add("@RoleId",SqlDbType.Int).Value=Convert.ToInt32(ddlEmployeeRole.SelectedValue);
+                        update.Parameters.Add("@Name",SqlDbType.NVarChar,150).Value=txtEmployeeName.Text.Trim();
+                        update.Parameters.Add("@Email",SqlDbType.VarChar,150).Value=(object)txtEmployeeEmail.Text.Trim()??DBNull.Value;
+                        update.Parameters.Add("@Id",SqlDbType.Int).Value=userId;
+                        if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("The employee could not be updated.");
+                    }
+                    var after=ReadAuditValues(connection,transaction,
+                        @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
+                          FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                          WHERE u.UserId=@Id",userId);
+                    AuditLogger.Write(connection,transaction,Context,"UPDATE","Employee",userId.ToString(),
+                        "Employee account updated.",before,after,true,null);
+                    transaction.Commit();
+                }
             }
             hfEmployeeId.Value="";txtEmployeeMobile.Text="";txtEmployeeName.Text="";txtEmployeeEmail.Text="";
             lblMessage.CssClass="success";lblMessage.Text="Employee saved.";LoadEmployees();
@@ -284,6 +440,33 @@ namespace MandaiSystem
             if(e.CommandName!="EditEmployee")return;
             int id=Convert.ToInt32(e.CommandArgument);var r=Database.Table("SELECT * FROM Users WHERE UserId=@Id",new SqlParameter("@Id",id)).Rows[0];
             hfEmployeeId.Value=id.ToString();txtEmployeeMobile.Text=Convert.ToString(r["MobileNumber"]);txtEmployeeName.Text=Convert.ToString(r["FullName"]);txtEmployeeEmail.Text=Convert.ToString(r["Email"]);ddlEmployeeRole.SelectedValue=Convert.ToString(r["RoleId"]);
+        }
+
+        static System.Collections.Generic.Dictionary<string,object> ReadAuditValues(
+            SqlConnection connection, SqlTransaction transaction, string sql, int id)
+        {
+            using(var command=new SqlCommand(sql,connection,transaction))
+            {
+                command.Parameters.Add("@Id",SqlDbType.Int).Value=id;
+                using(var reader=command.ExecuteReader(CommandBehavior.SingleRow))
+                {
+                    if(!reader.Read())throw new InvalidOperationException("The record could not be found for auditing.");
+                    var values=new System.Collections.Generic.Dictionary<string,object>();
+                    for(int i=0;i<reader.FieldCount;i++)
+                        values[reader.GetName(i)]=reader.IsDBNull(i)?null:reader.GetValue(i);
+                    return values;
+                }
+            }
+        }
+
+        static object DbValue(object value)
+        {
+            return string.IsNullOrEmpty(Convert.ToString(value))?DBNull.Value:value;
+        }
+
+        static object AuditValue(string value)
+        {
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
     }
 }

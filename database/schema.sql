@@ -217,16 +217,26 @@ CREATE UNIQUE INDEX UX_ReceiptSmsNotifications_InitialPaid
 
 CREATE TABLE AuditLogs (
     AuditLogId          BIGINT IDENTITY PRIMARY KEY,
-    UserId                 INT NOT NULL FOREIGN KEY REFERENCES Users(UserId),
+    UserId                 INT NULL FOREIGN KEY REFERENCES Users(UserId),
+    EmployeeId             INT NULL FOREIGN KEY REFERENCES Users(EmployeeSerialNo),
+    UserNameSnapshot       NVARCHAR(150) NULL,
+    UserRoleSnapshot       NVARCHAR(100) NULL,
+    ModuleName             NVARCHAR(100) NOT NULL DEFAULT N'Legacy',
+    PageName               NVARCHAR(150) NOT NULL DEFAULT N'',
     Action                    VARCHAR(50) NOT NULL,
     EntityType                  VARCHAR(50) NOT NULL,
-    EntityId                      VARCHAR(50) NOT NULL,
+    EntityId                      VARCHAR(50) NULL,
     BeforeJson                      NVARCHAR(MAX) NULL,
     AfterJson                          NVARCHAR(MAX) NULL,
+    Description                     NVARCHAR(1000) NULL,
+    Success                             BIT NOT NULL DEFAULT 1,
+    FailureReason                    NVARCHAR(1000) NULL,
     IPAddress                             VARCHAR(45) NULL,
+    DeviceInfo                         NVARCHAR(500) NULL,
     Timestamp                               DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
 );
 CREATE INDEX IX_AuditLogs_Entity ON AuditLogs(EntityType, EntityId);
+CREATE INDEX IX_AuditLogs_Filter ON AuditLogs(Timestamp DESC, ModuleName, Action, Success);
 
 CREATE TABLE LoginHistory (
     LoginHistoryId     BIGINT IDENTITY PRIMARY KEY,
@@ -342,6 +352,16 @@ INSERT INTO ReceiptTypes (TypeName) SELECT 'Receipt' WHERE NOT EXISTS (SELECT 1 
 CREATE UNIQUE INDEX UX_EMA_User_Market_Active
     ON EmployeeMarketAssignment(UserId, MarketId)
     WHERE AssignedTo IS NULL AND IsActive = 1;
+
+IF OBJECT_ID(N'dbo.TR_AuditLogs_AppendOnly', N'TR') IS NULL
+    EXEC(N'CREATE TRIGGER dbo.TR_AuditLogs_AppendOnly
+    ON dbo.AuditLogs
+    INSTEAD OF UPDATE, DELETE
+    AS
+    BEGIN
+        SET NOCOUNT ON;
+        THROW 51000, ''Audit logs are append-only and cannot be changed or deleted.'', 1;
+    END;');
 
 INSERT INTO Roles (RoleName, IsActive)
 SELECT 'Market Officer', 1

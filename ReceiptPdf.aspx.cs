@@ -25,6 +25,9 @@ namespace MandaiSystem
                 if (!long.TryParse(Request.QueryString["id"], out receiptId) ||
                     !CanAccessReceipt(receiptId))
                 {
+                    AuditLogger.Write(Context, "ACCESS_DENIED", "ReceiptPdf", Request.QueryString["id"],
+                        "Unauthorized attempt to download a receipt PDF.", null, null, false,
+                        "Receipt access check failed.");
                     Response.StatusCode = 404;
                     Response.SuppressContent = true;
                     Context.ApplicationInstance.CompleteRequest();
@@ -35,6 +38,10 @@ namespace MandaiSystem
 
             if (receipt.Rows.Count == 0)
             {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "ReceiptPdf",
+                    string.IsNullOrWhiteSpace(token) ? Request.QueryString["id"] : null,
+                    "Receipt PDF could not be downloaded.", null, null, false,
+                    "Receipt is unavailable or the download token is invalid.");
                 Response.StatusCode = 404;
                 Response.SuppressContent = true;
                 Context.ApplicationInstance.CompleteRequest();
@@ -46,6 +53,9 @@ namespace MandaiSystem
             if (!Security.CanAccessReceiptType(Convert.ToString(row["TypeName"])) &&
                 (!tokenDownload || Security.CurrentUserId() != 0))
             {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "ReceiptPdf", null,
+                    "Unauthorized attempt to download a receipt PDF.", null, null, false,
+                    "Receipt type access denied.");
                 Response.StatusCode = 404;
                 Response.SuppressContent = true;
                 Context.ApplicationInstance.CompleteRequest();
@@ -53,6 +63,13 @@ namespace MandaiSystem
             }
             byte[] pdf = ReceiptPdfGenerator.Generate(row);
             string number = Convert.ToString(row["ReceiptNumber"]);
+            AuditLogger.Write(Context, "DOWNLOAD", "ReceiptPdf", number,
+                "Receipt PDF generated for download.", null,
+                new System.Collections.Generic.Dictionary<string, object>
+                {
+                    { "receiptNumber", number },
+                    { "tokenDownload", tokenDownload }
+                }, true, null);
             string safeName = "MandaiReceipt-" + number.Replace("/", "-").Replace("\\", "-") + ".pdf";
             Response.Clear();
             Response.ContentType = "application/pdf";

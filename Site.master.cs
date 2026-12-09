@@ -14,11 +14,13 @@ namespace MandaiSystem
             ltRole.Text = Security.CurrentRole();
             var role = Security.CurrentRole();
             MasterNav.Visible = role == "SuperAdmin" || role == "Admin";
-            AdminNav.Visible = role != "Auditor";
+            AuditNav.Visible = role == "SuperAdmin" || role == "Admin";
         }
 
         protected void lnkLogout_Click(object sender, EventArgs e)
         {
+            AuditLogger.Write(Context, "LOGOUT", "User", Security.CurrentUserId().ToString(),
+                "User signed out.", null, null, true, null);
             Session.Clear();
             FormsAuthentication.SignOut();
             Response.Redirect("~/Login.aspx");
