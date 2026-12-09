@@ -10,6 +10,7 @@ namespace MandaiSystem
 
         protected void Page_Load(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             CanResendSms = ReceiptSmsService.CanResend(Security.CurrentUserId());
             if (!IsPostBack) LoadReceipts();
         }
@@ -22,7 +23,8 @@ namespace MandaiSystem
                         INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                         INNER JOIN Markets m ON m.MarketId=r.MarketId
                         INNER JOIN Users u ON u.UserId=r.EmployeeUserId
-                        WHERE r.IsDeleted=0 AND r.Status<> 'Pending'";
+                        WHERE r.IsDeleted=0 AND r.Status<> 'Pending' AND " +
+                        Security.ReceiptTypeVisibilityPredicate();
             var parameters = new List<SqlParameter>();
             var role = Security.CurrentRole();
             var userId = Security.CurrentUserId();
@@ -84,6 +86,12 @@ namespace MandaiSystem
                 }
 
                 long receiptId = Convert.ToInt64(e.CommandArgument);
+                if (!Security.CanAccessReceipt(receiptId))
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "You are not authorized to access this receipt type.";
+                    return;
+                }
                 var result = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, true);
                 lblMessage.CssClass = result.Sent ? "success" : "error";
                 lblMessage.Text = result.Message;
@@ -95,6 +103,12 @@ namespace MandaiSystem
             {
                 if (Security.CurrentRole() != "SuperAdmin") return;
                 long id = Convert.ToInt64(e.CommandArgument);
+                if (!Security.CanAccessReceipt(id))
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "You are not authorized to access this receipt type.";
+                    return;
+                }
                 Database.Execute(
                     @"UPDATE Receipts SET IsDeleted=1,DeletedAt=SYSUTCDATETIME(),UpdatedAt=SYSUTCDATETIME() WHERE ReceiptId=@Id",
                     new SqlParameter("@Id", id));

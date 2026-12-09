@@ -6,20 +6,28 @@ namespace MandaiSystem
 {
     public partial class Customers : System.Web.UI.Page
     {
-        protected void Page_Load(object sender, EventArgs e) { }
+        protected void Page_Load(object sender, EventArgs e) { Security.RequireLogin(); }
         protected void btnSearch_Click(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             if (string.IsNullOrWhiteSpace(txtSearch.Text)) { lblMessage.Text = "Enter a search term."; return; }
             lblMessage.Text = "";
             var term = "%" + txtSearch.Text.Trim() + "%";
+            string receiptTypeFilter = Security.ReceiptTypeVisibilityPredicate();
             var table = Database.Table(
                 @"SELECT DISTINCT c.CustomerId,c.FullName,c.MobileNumber,c.Email
                   FROM Customers c
                   LEFT JOIN PropertyDetails p ON p.CustomerId=c.CustomerId
+                    AND EXISTS (SELECT 1 FROM Receipts r
+                                WHERE r.PropertyId=p.PropertyId AND " + receiptTypeFilter + @")
                   LEFT JOIN Markets m ON m.MarketId=p.MarketId
-                  LEFT JOIN Receipts r ON r.CustomerId=c.CustomerId
-                  WHERE c.FullName LIKE @Term OR c.MobileNumber LIKE @Term OR c.Email LIKE @Term
-                     OR p.OtaGaleNo LIKE @Term OR m.MarketName LIKE @Term OR r.ReceiptNumber LIKE @Term
+                  WHERE (c.FullName LIKE @Term OR c.MobileNumber LIKE @Term OR c.Email LIKE @Term
+                     OR p.OtaGaleNo LIKE @Term OR m.MarketName LIKE @Term
+                     OR EXISTS (SELECT 1 FROM Receipts r
+                                WHERE r.CustomerId=c.CustomerId AND r.ReceiptNumber LIKE @Term
+                                  AND " + receiptTypeFilter + @"))
+                    AND EXISTS (SELECT 1 FROM Receipts r
+                                WHERE r.CustomerId=c.CustomerId AND " + receiptTypeFilter + @")
                   ORDER BY c.FullName",
                 new SqlParameter("@Term", term));
             table.Columns.Add("Properties", typeof(string));
@@ -28,15 +36,17 @@ namespace MandaiSystem
             {
                 int id = Convert.ToInt32(row["CustomerId"]);
                 var props = Database.Table(
-                    @"SELECT p.OtaGaleNo,m.MarketName,p.ClosedAt FROM PropertyDetails p
-                      INNER JOIN Markets m ON m.MarketId=p.MarketId WHERE p.CustomerId=@Id",
+                    @"SELECT DISTINCT p.OtaGaleNo,m.MarketName,p.ClosedAt FROM PropertyDetails p
+                      INNER JOIN Markets m ON m.MarketId=p.MarketId
+                      INNER JOIN Receipts r ON r.PropertyId=p.PropertyId
+                      WHERE p.CustomerId=@Id AND " + receiptTypeFilter,
                     new SqlParameter("@Id", id));
                 string propertyText = "";
                 foreach (DataRow p in props.Rows)
                     propertyText += Convert.ToString(p["OtaGaleNo"]) + " - " + Convert.ToString(p["MarketName"]) + "<br/>";
                 row["Properties"] = string.IsNullOrEmpty(propertyText) ? "None" : propertyText;
                 var receipts = Database.Table(
-                    "SELECT ReceiptNumber,IssueDate,TotalAmount,Status FROM Receipts WHERE CustomerId=@Id AND IsDeleted=0 ORDER BY IssueDate DESC",
+                    "SELECT r.ReceiptNumber,r.IssueDate,r.TotalAmount,r.Status FROM Receipts r WHERE r.CustomerId=@Id AND r.IsDeleted=0 AND " + receiptTypeFilter + " ORDER BY r.IssueDate DESC",
                     new SqlParameter("@Id", id));
                 string receiptText = "";
                 foreach (DataRow r in receipts.Rows)

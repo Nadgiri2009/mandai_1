@@ -1,4 +1,5 @@
 using System;
+using System.Data.SqlClient;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web;
@@ -47,6 +48,57 @@ public static class Security
     public static string CurrentName()
     {
         return Convert.ToString(HttpContext.Current.Session["FullName"]) ?? "";
+    }
+
+    public static bool IsPheriParvanaAuthorized()
+    {
+        int userId = CurrentUserId();
+        if (userId == 0)
+            return false;
+
+        return Convert.ToInt32(Database.Scalar(
+            @"SELECT COUNT(*)
+              FROM Users
+              WHERE UserId=@UserId AND IsActive=1
+                AND MobileNumber=@Mobile AND LTRIM(RTRIM(FullName))=@FullName",
+            new SqlParameter("@UserId", userId),
+            new SqlParameter("@Mobile", "8668925670"),
+            new SqlParameter("@FullName", "Khajappa Kattimani"))) == 1;
+    }
+
+    public static bool IsPheriParvanaType(string typeName)
+    {
+        string normalized = (typeName ?? "").Trim().ToLowerInvariant();
+        return normalized == "receipt" || normalized == "pheri parvana" || normalized == "feri parvana";
+    }
+
+    public static bool CanAccessReceiptType(string typeName)
+    {
+        string normalized = (typeName ?? "").Trim().ToLowerInvariant();
+        if (normalized == "ota" || normalized == "gale")
+            return true;
+        return IsPheriParvanaType(normalized) && IsPheriParvanaAuthorized();
+    }
+
+    public static bool CanAccessReceipt(long receiptId)
+    {
+        object typeName = Database.Scalar(
+            @"SELECT rt.TypeName
+              FROM Receipts r
+              INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+              WHERE r.ReceiptId=@ReceiptId",
+            new SqlParameter("@ReceiptId", receiptId));
+        return typeName != null && typeName != DBNull.Value &&
+            CanAccessReceiptType(Convert.ToString(typeName));
+    }
+
+    public static string ReceiptTypeVisibilityPredicate()
+    {
+        string typeNames = IsPheriParvanaAuthorized()
+            ? "('ota','gale','receipt','pheri parvana','feri parvana')"
+            : "('ota','gale')";
+        return "r.ReceiptTypeId IN (SELECT ReceiptTypeId FROM ReceiptTypes " +
+            "WHERE LOWER(LTRIM(RTRIM(TypeName))) IN " + typeNames + ")";
     }
 
     public static void RequireLogin()

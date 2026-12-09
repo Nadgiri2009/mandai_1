@@ -13,7 +13,7 @@ namespace MandaiSystem
             var mobile = NormalizeMobile(txtMobile.Text);
             if (mobile.Length != 10)
             {
-                lblMessage.Text = "Enter a valid 10-digit mobile number.";
+                lblMessage.Text = "Enter a valid 10-digit Mobile Number.";
                 return;
             }
 
@@ -26,7 +26,7 @@ namespace MandaiSystem
                     new SqlParameter("@Mobile", mobile));
                 if (userCheck.Rows.Count == 0)
                 {
-                    lblMessage.Text = "This mobile number is not registered as an active user.";
+                    lblMessage.Text = "This Mobile Number is not registered as an active user.";
                     return;
                 }
 
@@ -105,7 +105,7 @@ namespace MandaiSystem
                 new SqlParameter("@Mobile", mobile));
             if (user.Rows.Count == 0)
             {
-                lblMessage.Text = "This mobile number is not registered as an active user.";
+                lblMessage.Text = "This Mobile Number is not registered as an active user.";
                 return;
             }
             var u = user.Rows[0];

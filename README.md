@@ -27,6 +27,15 @@ AJAX, Web API controllers, or partial-page updates.
 - `AuditLogs.aspx` - audit event history
 - `Masters.aspx` - markets, receipt types, GST configuration, employees, and roles
 
+## Receipt type access
+
+Standard logins can create and view only Ota and Gale receipts. Pheri Parvana
+creation, processing, detail access, and logged-in PDF downloads are restricted
+to the single active account whose database identity matches the designated
+name and mobile checked by `Security.cs`. Receipt lists, dashboard totals, and
+reports use the same receipt-type visibility rule. Customer PDF links continue
+to use their existing expiring download token.
+
 ## Database setup
 
 Create the SQL Server database, then execute `database/schema.sql`:
@@ -36,7 +45,7 @@ CREATE DATABASE MandaiSystemDb
 ```
 
 Create the first administrator separately with
-`database/bootstrap_admin.sql`, passing the administrator's mobile number as a
+`database/bootstrap_admin.sql`, passing the administrator's Mobile Number as a
 SQLCMD variable. Account details are intentionally not seeded in source control.
 
 ```powershell

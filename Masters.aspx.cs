@@ -240,7 +240,7 @@ namespace MandaiSystem
         protected void btnSaveEmployee_Click(object sender,EventArgs e)
         {
             var digits=txtEmployeeMobile.Text.Trim();
-            if(digits.Length!=10||string.IsNullOrWhiteSpace(txtEmployeeName.Text)){lblMessage.Text="Enter a 10-digit mobile number and full name.";return;}
+            if(digits.Length!=10||string.IsNullOrWhiteSpace(txtEmployeeName.Text)){lblMessage.Text="Enter a 10-digit Mobile Number and full name.";return;}
             if(string.IsNullOrEmpty(hfEmployeeId.Value))
             {
                 Database.Execute("INSERT INTO Users(MobileNumber,PasswordHash,RoleId,FullName,Email,IsActive) VALUES(@Mobile,@Password,@RoleId,@Name,@Email,1)",

@@ -17,9 +17,9 @@
         <div class="login-wrap">
             <div class="card login-card">
                 <h1>Sign in</h1>
-                <p class="muted">Enter your registered mobile number to receive a one-time code.</p>
+                <p class="muted">Enter your registered Mobile Number to receive a one-time code.</p>
                 <div class="field" style="margin-bottom:14px">
-                    <asp:Label runat="server" AssociatedControlID="txtMobile" Text="Mobile number" />
+                    <asp:Label runat="server" AssociatedControlID="txtMobile" Text="Mobile Number" />
                     <asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" />
                 </div>
                 <asp:Panel runat="server" ID="pnlOtp" Visible="false" CssClass="field" style="margin-bottom:14px">

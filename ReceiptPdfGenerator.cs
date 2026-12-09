@@ -94,14 +94,30 @@ public static class ReceiptPdfGenerator
         lines.Add(new ReceiptLine("Market: " + Text(receipt, "MarketName"), regular, false, false));
         lines.Add(new ReceiptLine("Receipt type: " + Text(receipt, "TypeName"), regular, false, false));
 
-        string propertyNumber = Text(receipt, "OtaGaleNo");
-        if (!string.IsNullOrWhiteSpace(propertyNumber))
-            lines.Add(new ReceiptLine("OTA/GALE: " + propertyNumber, regular, false, false));
-
         string validFrom = DateText(receipt, "LicenseValidFrom");
         string validTo = DateText(receipt, "LicenseValidTo");
-        if (!string.IsNullOrEmpty(validFrom) && !string.IsNullOrEmpty(validTo))
+        bool isPheriParvana = Security.IsPheriParvanaType(Text(receipt, "TypeName"));
+        string propertyNumber = Text(receipt, "OtaGaleNo");
+        if (!isPheriParvana && !string.IsNullOrWhiteSpace(propertyNumber))
+            lines.Add(new ReceiptLine("OTA/GALE: " + propertyNumber, regular, false, false));
+        if (isPheriParvana)
+        {
+            string applicantAddress = Text(receipt, "ApplicantAddress").Replace("\r", " ").Replace("\n", " ");
+            if (!string.IsNullOrWhiteSpace(applicantAddress))
+                lines.Add(new ReceiptLine("Applicant address: " + applicantAddress, regular, false, false));
+            string businessType = Text(receipt, "BusinessType");
+            if (!string.IsNullOrWhiteSpace(businessType))
+                lines.Add(new ReceiptLine("Business type: " + businessType, regular, false, false));
+            if (!string.IsNullOrEmpty(validFrom) && !string.IsNullOrEmpty(validTo))
+                lines.Add(new ReceiptLine("Valid: " + validFrom + " to " + validTo, regular, false, false));
+            string particulars = Text(receipt, "Particulars");
+            if (!string.IsNullOrWhiteSpace(particulars))
+                lines.Add(new ReceiptLine("Particulars: " + particulars, regular, false, false));
+        }
+        else if (!string.IsNullOrEmpty(validFrom) && !string.IsNullOrEmpty(validTo))
+        {
             lines.Add(new ReceiptLine("Valid: " + validFrom + " to " + validTo, regular, false, false));
+        }
 
         lines.Add(new ReceiptLine("Collected by: " + Text(receipt, "EmployeeName"), regular, false, false));
         lines.Add(new ReceiptLine("Payment: " + Text(receipt, "PaymentMode") + " (" + Text(receipt, "Status") + ")", regular, false, false));
@@ -114,6 +130,13 @@ public static class ReceiptPdfGenerator
         lines.Add(new ReceiptLine("", regular, false, true));
         lines.Add(new ReceiptLine("Amount in words:", bold, false, false));
         lines.Add(new ReceiptLine(Text(receipt, "AmountInWords"), regular, false, false));
+        if (isPheriParvana)
+        {
+            lines.Add(new ReceiptLine("", regular, false, true));
+            lines.Add(new ReceiptLine(
+                "Notice: Morning 6:00 AM to 11:00 AM, Evening 4:00 PM to 10:00 PM. Apart from these hours, all handcarts must be kept at their respective residences in accordance with Section 386(2).",
+                regular, false, false));
+        }
         return lines;
     }
 

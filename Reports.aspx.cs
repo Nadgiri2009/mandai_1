@@ -8,6 +8,7 @@ namespace MandaiSystem
     {
         protected void Page_Load(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             if (!IsPostBack)
             {
                 txtTo.Text = DateTime.Today.ToString("yyyy-MM-dd");
@@ -23,6 +24,7 @@ namespace MandaiSystem
             var parameters = new System.Collections.Generic.List<SqlParameter>();
             parameters.Add(new SqlParameter("@From", from));
             parameters.Add(new SqlParameter("@To", to));
+            string receiptTypeFilter = Security.ReceiptTypeVisibilityPredicate();
             var scope = "";
             if (Security.CurrentRole() == "Market Officer")
             {
@@ -34,17 +36,17 @@ namespace MandaiSystem
             if (ddlGroup.SelectedValue == "employee")
                 sql = @"SELECT u.FullName AS SummaryKey,SUM(r.TotalAmount) AS TotalAmount,COUNT(*) AS ReceiptCount
                         FROM Receipts r INNER JOIN Users u ON u.UserId=r.EmployeeUserId
-                        WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To" + scope +
+                        WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To AND " + receiptTypeFilter + scope +
                         " GROUP BY u.FullName ORDER BY TotalAmount DESC";
             else if (ddlGroup.SelectedValue == "market")
                 sql = @"SELECT m.MarketName AS SummaryKey,SUM(r.TotalAmount) AS TotalAmount,COUNT(*) AS ReceiptCount
                         FROM Receipts r INNER JOIN Markets m ON m.MarketId=r.MarketId
-                        WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To" + scope +
+                        WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To AND " + receiptTypeFilter + scope +
                         " GROUP BY m.MarketName ORDER BY TotalAmount DESC";
             else
                 sql = @"SELECT CONVERT(varchar(10),r.IssueDate,23) AS SummaryKey,SUM(r.TotalAmount) AS TotalAmount,COUNT(*) AS ReceiptCount
                         FROM Receipts r
-                        WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To" + scope +
+                        WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To AND " + receiptTypeFilter + scope +
                         " GROUP BY CONVERT(varchar(10),r.IssueDate,23) ORDER BY SummaryKey";
             gvCollection.DataSource = Database.Table(sql, parameters.ToArray());
             gvCollection.DataBind();
@@ -52,7 +54,7 @@ namespace MandaiSystem
                 @"SELECT COALESCE(SUM(r.BaseAmount),0) AS BaseAmount,COALESCE(SUM(r.CGSTAmount),0) AS CGSTAmount,
                          COALESCE(SUM(r.SGSTAmount),0) AS SGSTAmount,COALESCE(SUM(r.ParvanaFeeAmount),0) AS ParvanaAmount
                   FROM Receipts r
-                  WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To" + scope,
+                  WHERE r.Status='Paid' AND r.IssueDate>=@From AND r.IssueDate<@To AND " + receiptTypeFilter + scope,
                 parameters.ToArray());
             gvGst.DataBind();
         }

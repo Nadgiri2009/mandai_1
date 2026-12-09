@@ -42,6 +42,15 @@ namespace MandaiSystem
             }
 
             DataRow row = receipt.Rows[0];
+            bool tokenDownload = !string.IsNullOrWhiteSpace(token);
+            if (!Security.CanAccessReceiptType(Convert.ToString(row["TypeName"])) &&
+                (!tokenDownload || Security.CurrentUserId() != 0))
+            {
+                Response.StatusCode = 404;
+                Response.SuppressContent = true;
+                Context.ApplicationInstance.CompleteRequest();
+                return;
+            }
             byte[] pdf = ReceiptPdfGenerator.Generate(row);
             string number = Convert.ToString(row["ReceiptNumber"]);
             string safeName = "MandaiReceipt-" + number.Replace("/", "-").Replace("\\", "-") + ".pdf";
@@ -92,7 +101,9 @@ namespace MandaiSystem
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,rt.TypeName,
                          u.FullName AS EmployeeName,p.OtaGaleNo,
-                         fp.LicenseValidFrom,fp.LicenseValidTo
+                         fp.LicenseValidFrom,fp.LicenseValidTo,fp.BusinessType,r.ApplicantAddress,
+                         (SELECT TOP 1 Particulars FROM ReceiptDetails d
+                          WHERE d.ReceiptId=r.ReceiptId ORDER BY d.ReceiptDetailId) AS Particulars
                   FROM Receipts r
                   INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                   INNER JOIN Markets m ON m.MarketId=r.MarketId

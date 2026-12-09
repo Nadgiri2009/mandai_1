@@ -11,9 +11,9 @@ namespace MandaiSystem
     {
         protected void Page_Load(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             if (!IsPostBack)
             {
-                Security.RequireLogin();
                 txtEmployee.Text = Security.CurrentName();
                 DateTime financialYearStart = GetFinancialYearStart(DateTime.Today);
                 txtDateFrom.Text = financialYearStart.ToString("yyyy-MM-dd");
@@ -62,7 +62,24 @@ namespace MandaiSystem
 
         void LoadTypes()
         {
-            ddlType.DataSource = Database.Table("SELECT ReceiptTypeId,TypeName FROM ReceiptTypes WHERE IsActive=1 ORDER BY TypeName");
+            string query = Security.IsPheriParvanaAuthorized()
+                ? @"SELECT ReceiptTypeId,
+                           CASE WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')
+                                THEN 'Pheri Parvana' ELSE TypeName END AS TypeName
+                    FROM ReceiptTypes
+                    WHERE IsActive=1
+                      AND (LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale')
+                           OR ReceiptTypeId=(
+                               SELECT TOP 1 ReceiptTypeId FROM ReceiptTypes
+                               WHERE IsActive=1
+                                 AND LOWER(LTRIM(RTRIM(TypeName))) IN ('receipt','pheri parvana','feri parvana')
+                               ORDER BY CASE LOWER(LTRIM(RTRIM(TypeName)))
+                                   WHEN 'pheri parvana' THEN 0 WHEN 'feri parvana' THEN 1 ELSE 2 END))
+                    ORDER BY CASE WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale') THEN 0 ELSE 1 END,TypeName"
+                : @"SELECT ReceiptTypeId,TypeName FROM ReceiptTypes
+                    WHERE IsActive=1 AND LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale')
+                    ORDER BY TypeName";
+            ddlType.DataSource = Database.Table(query);
             ddlType.DataTextField = "TypeName";
             ddlType.DataValueField = "ReceiptTypeId";
             ddlType.DataBind();
@@ -76,10 +93,19 @@ namespace MandaiSystem
             pnlProperty.Visible = true;
             ltPropertyLabel.Text = "OTA/Gale No.";
             if (string.IsNullOrEmpty(ddlType.SelectedValue)) { SuggestAmount(); return; }
-            var typeName = Convert.ToString(Database.Scalar("SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+            var typeName = Convert.ToString(Database.Scalar(
+                "SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
                 new SqlParameter("@Id", ddlType.SelectedValue)));
+            if (!Security.CanAccessReceiptType(typeName))
+            {
+                ddlType.ClearSelection();
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create this receipt type.";
+                ltBreakdown.Text = "";
+                return;
+            }
             var key = (typeName ?? "").Trim().ToLowerInvariant();
-            pnlFeri.Visible = key == "receipt" || key == "pheri parvana" || key == "feri parvana";
+            pnlFeri.Visible = Security.IsPheriParvanaType(key);
             pnlProperty.Visible = !pnlFeri.Visible;
             if (key == "ota") ltPropertyLabel.Text = "OTA No.";
             if (key == "gale") ltPropertyLabel.Text = "GALE No.";
@@ -94,13 +120,19 @@ namespace MandaiSystem
             int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
-                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
                 new SqlParameter("@Id", typeId));
             if (typeTable.Rows.Count == 0) return;
             var row = typeTable.Rows[0];
             string typeName = Convert.ToString(row["TypeName"]);
             string key = typeName.Trim().ToLowerInvariant();
-            if (pnlFeri.Visible || key == "receipt" || key == "pheri parvana" || key == "feri parvana")
+            if (!Security.CanAccessReceiptType(typeName))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create this receipt type.";
+                return;
+            }
+            if (Security.IsPheriParvanaType(key))
             {
                 if (row["FixedBaseAmount"] != DBNull.Value)
                 {
@@ -137,10 +169,22 @@ namespace MandaiSystem
             int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
-                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
+                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
                 new SqlParameter("@Id", typeId));
+            if (typeTable.Rows.Count == 0)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select an active receipt type.";
+                return;
+            }
             var row = typeTable.Rows[0];
             string key = Convert.ToString(row["TypeName"]).Trim().ToLowerInvariant();
+            if (!Security.CanAccessReceiptType(Convert.ToString(row["TypeName"])))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create this receipt type.";
+                return;
+            }
             decimal cgst, sgst, parvana;
             decimal cgstRate = 0m, sgstRate = 0m, fixedCgst = 0m, fixedSgst = 0m;
             string calculationMode = "percent";
@@ -201,30 +245,50 @@ namespace MandaiSystem
 
         protected void btnCreate_Click(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             lblMessage.Text = "";
             decimal baseAmount;
             if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue))
             { lblMessage.Text = "Select a market and receipt type."; return; }
+            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
+            int typeId = Convert.ToInt32(ddlType.SelectedValue);
+            DataTable typeTable = Database.Table(
+                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+                new SqlParameter("@Id", typeId));
+            if (typeTable.Rows.Count == 0)
+            { lblMessage.Text = "Select an active receipt type."; return; }
+            var tr = typeTable.Rows[0];
+            string typeName = Convert.ToString(tr["TypeName"]);
+            string key = typeName.Trim().ToLowerInvariant();
+            if (!Security.CanAccessReceiptType(typeName))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create this receipt type.";
+                return;
+            }
+            bool isPheriParvana = Security.IsPheriParvanaType(key);
             if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
             { lblMessage.Text = "Enter a valid base amount."; return; }
             var digits = "";
             foreach (char c in txtMobile.Text ?? "") if (char.IsDigit(c)) digits += c;
-            if (digits.Length != 10) { lblMessage.Text = "Customer mobile number must be 10 digits."; return; }
+            if (digits.Length != 10) { lblMessage.Text = "Customer Mobile Number must be 10 digits."; return; }
             if (string.IsNullOrWhiteSpace(txtCustomer.Text)) { lblMessage.Text = "Customer name is required."; return; }
-            if (string.IsNullOrWhiteSpace(txtProperty.Text) && !pnlFeri.Visible)
+            if (string.IsNullOrWhiteSpace(txtProperty.Text) && !isPheriParvana)
             { lblMessage.Text = "Enter " + ltPropertyLabel.Text; return; }
 
-            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
-            int typeId = Convert.ToInt32(ddlType.SelectedValue);
-            string typeName = Convert.ToString(Database.Scalar("SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
-                new SqlParameter("@Id", typeId)));
-            string key = (typeName ?? "").Trim().ToLowerInvariant();
+            DateTime pheriValidFrom = DateTime.MinValue;
+            if (isPheriParvana)
+            {
+                if (string.IsNullOrWhiteSpace(txtAddress.Text) ||
+                    string.IsNullOrWhiteSpace(txtBusinessType.Text) ||
+                    string.IsNullOrWhiteSpace(txtParticulars.Text))
+                { lblMessage.Text = "Enter the applicant address, business type, and particulars."; return; }
+                if (!DateTime.TryParseExact(txtDateFrom.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out pheriValidFrom))
+                { lblMessage.Text = "Enter a valid Date From for Pheri Parvana."; return; }
+            }
             decimal cgst, sgst, parvana;
             string overrideReason = null;
-            DataTable typeTable = Database.Table(
-                "SELECT FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",
-                new SqlParameter("@Id", typeId));
-            var tr = typeTable.Rows[0];
             if (key == "ota" || key == "gale")
             {
                 cgst = Math.Round(baseAmount * 9m / 100m, 2);
@@ -235,7 +299,7 @@ namespace MandaiSystem
                     throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
                 parvana = Convert.ToDecimal(configuredFee);
             }
-            else if (key == "receipt" || key == "pheri parvana" || key == "feri parvana")
+            else if (isPheriParvana)
             {
                 if (tr["FixedBaseAmount"] == DBNull.Value)
                 {
@@ -301,7 +365,7 @@ namespace MandaiSystem
                     }
 
                     int propertyId;
-                    string otaGale = pnlFeri.Visible
+                    string otaGale = isPheriParvana
                         ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant()
                         : txtProperty.Text.Trim();
                     using (var findProperty = new SqlCommand(
@@ -359,7 +423,7 @@ namespace MandaiSystem
                     else receiptNumber = "PENDING-" + Guid.NewGuid().ToString("N").Substring(0, 12).ToUpperInvariant();
 
                     long permitId = 0;
-                    if (pnlFeri.Visible)
+                    if (isPheriParvana)
                     {
                         using (var permit = new SqlCommand(
                             @"INSERT INTO FeriParvanaPermits(CustomerId,MarketId,BusinessType,LicenseValidFrom,LicenseValidTo,PermitDate,Status)
@@ -370,9 +434,8 @@ namespace MandaiSystem
                             permit.Parameters.AddWithValue("@CustomerId", customerId);
                             permit.Parameters.AddWithValue("@MarketId", marketId);
                             permit.Parameters.AddWithValue("@BusinessType", txtBusinessType.Text.Trim());
-                            DateTime validFrom = DateTime.Parse(txtDateFrom.Text, CultureInfo.InvariantCulture);
-                            permit.Parameters.AddWithValue("@DateFrom", validFrom);
-                            permit.Parameters.AddWithValue("@DateTo", GetFinancialYearEnd(validFrom));
+                            permit.Parameters.AddWithValue("@DateFrom", pheriValidFrom);
+                            permit.Parameters.AddWithValue("@DateTo", GetFinancialYearEnd(pheriValidFrom));
                             permit.Parameters.AddWithValue("@PermitDate", now);
                             permitId = Convert.ToInt64(permit.ExecuteScalar());
                         }
@@ -407,7 +470,7 @@ namespace MandaiSystem
                         insertReceipt.Parameters.AddWithValue("@Mode", paymentMode);
                         insertReceipt.Parameters.AddWithValue("@Status", paymentMode == "Cash" ? "Paid" : "Pending");
                         insertReceipt.Parameters.AddWithValue("@PermitId", permitId == 0 ? (object)DBNull.Value : permitId);
-                        insertReceipt.Parameters.AddWithValue("@Address", pnlFeri.Visible ? (object)txtAddress.Text.Trim() : DBNull.Value);
+                        insertReceipt.Parameters.AddWithValue("@Address", isPheriParvana ? (object)txtAddress.Text.Trim() : DBNull.Value);
                         receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
                     }
 
@@ -449,6 +512,20 @@ namespace MandaiSystem
                     ltResultDetails.Text = "<p>Base: ₹" + baseAmount.ToString("N2") + "<br/>CGST: ₹" + cgst.ToString("N2") +
                         "<br/>SGST: ₹" + sgst.ToString("N2") + "<br/>Fee: ₹" + parvana.ToString("N2") +
                         "<br/><strong>Total: ₹" + total.ToString("N2") + "</strong></p>";
+                    if (isPheriParvana)
+                    {
+                        ltResultDetails.Text += "<p><strong>Applicant Address:</strong> " +
+                            System.Web.HttpUtility.HtmlEncode(txtAddress.Text.Trim()) +
+                            "<br/><strong>Business Type:</strong> " +
+                            System.Web.HttpUtility.HtmlEncode(txtBusinessType.Text.Trim()) +
+                            "<br/><strong>Validity:</strong> " + pheriValidFrom.ToString("dd-MM-yyyy") +
+                            " to " + GetFinancialYearEnd(pheriValidFrom).ToString("dd-MM-yyyy") +
+                            "<br/><strong>Particulars:</strong> " +
+                            System.Web.HttpUtility.HtmlEncode(txtParticulars.Text.Trim()) + "</p>" +
+                            "<p><strong>Notice:</strong> Morning 6:00 AM to 11:00 AM, Evening 4:00 PM to 10:00 PM. " +
+                            "Apart from these hours, all handcarts must be kept at their respective residences " +
+                            "in accordance with Section 386(2).</p>";
+                    }
                     if (paymentMode == "Cash")
                     {
                         var smsResult = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, false);
@@ -512,6 +589,7 @@ namespace MandaiSystem
 
         protected void btnCancelRazorpay_Click(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             DeleteRazorpayAttempt(hdnRazorpayOrderId.Value);
             Response.Redirect("~/Dashboard.aspx", false);
             Context.ApplicationInstance.CompleteRequest();
@@ -520,10 +598,21 @@ namespace MandaiSystem
         void DeleteRazorpayAttempt(string orderId)
         {
             if (string.IsNullOrEmpty(orderId)) return;
-            object receiptId = Database.Scalar(
-                "SELECT TOP 1 ReceiptId FROM Payments WHERE TransactionId=@OrderId",
+            DataTable attempt = Database.Table(
+                @"SELECT TOP 1 r.ReceiptId,r.EmployeeUserId,rt.TypeName
+                  FROM Payments p
+                  INNER JOIN Receipts r ON r.ReceiptId=p.ReceiptId
+                  INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
+                  WHERE p.TransactionId=@OrderId",
                 new SqlParameter("@OrderId", orderId));
-            if (receiptId == null) return;
+            if (attempt.Rows.Count == 0) return;
+            DataRow row = attempt.Rows[0];
+            string typeName = Convert.ToString(row["TypeName"]);
+            if (!Security.CanAccessReceiptType(typeName) ||
+                (Security.IsPheriParvanaType(typeName) &&
+                 Convert.ToInt32(row["EmployeeUserId"]) != Security.CurrentUserId()))
+                return;
+            object receiptId = row["ReceiptId"];
             Database.Execute("DELETE FROM Payments WHERE ReceiptId=@ReceiptId",
                 new SqlParameter("@ReceiptId", receiptId));
             Database.Execute("DELETE FROM Receipts WHERE ReceiptId=@ReceiptId",
@@ -540,6 +629,7 @@ namespace MandaiSystem
 
         protected void btnVerifyRazorpay_Click(object sender, EventArgs e)
         {
+            Security.RequireLogin();
             var orderId = hdnRazorpayOrderId.Value;
             var paymentId = hdnRazorpayPaymentId.Value;
             var signature = hdnRazorpaySignature.Value;
@@ -570,9 +660,13 @@ namespace MandaiSystem
                     string financialYear;
                     string currentStatus;
                     string currentNumber;
+                    string currentTypeName;
+                    int receiptEmployeeUserId;
                     using (var find = new SqlCommand(
-                        @"SELECT TOP 1 r.ReceiptId,r.MarketId,r.FinancialYear,r.Status,r.ReceiptNumber
+                        @"SELECT TOP 1 r.ReceiptId,r.MarketId,r.FinancialYear,r.Status,r.ReceiptNumber,
+                                 r.EmployeeUserId,rt.TypeName
                           FROM Payments p INNER JOIN Receipts r ON r.ReceiptId=p.ReceiptId
+                          INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                           WHERE p.TransactionId=@OrderId",
                         connection, transaction))
                     {
@@ -591,8 +685,20 @@ namespace MandaiSystem
                             financialYear = Convert.ToString(reader["FinancialYear"]);
                             currentStatus = Convert.ToString(reader["Status"]);
                             currentNumber = Convert.ToString(reader["ReceiptNumber"]);
+                            currentTypeName = Convert.ToString(reader["TypeName"]);
+                            receiptEmployeeUserId = Convert.ToInt32(reader["EmployeeUserId"]);
                             reader.Close();
                         }
+                    }
+
+                    if (!Security.CanAccessReceiptType(currentTypeName) ||
+                        (Security.IsPheriParvanaType(currentTypeName) &&
+                         receiptEmployeeUserId != Security.CurrentUserId()))
+                    {
+                        transaction.Rollback();
+                        lblMessage.CssClass = "error";
+                        lblMessage.Text = "You are not authorized to process this receipt type.";
+                        return;
                     }
 
                     if (currentStatus == "Paid")
