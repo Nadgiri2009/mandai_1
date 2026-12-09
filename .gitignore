@@ -16,6 +16,7 @@
 /Secrets.config
 **/[Ss]ecrets.config
 **/[Ss]ecrets.*.config
+**/ConnectionStrings.config
 **/*.secret
 **/*.secrets
 **/*.credentials

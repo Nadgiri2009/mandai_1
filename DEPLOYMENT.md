@@ -14,12 +14,14 @@ This project uses one classic ASP.NET Web Forms application:
 3. Create the `MandaiSystemDb` database and run `database/schema.sql`.
    For an existing installation, run `database/ota_gale_parvana_configuration.sql`
    to add the configurable OTA/Gale Parvana fee (initial value: ₹10).
-4. Set `<connectionStrings><add name="MandaiDb"... /></connectionStrings>` in
-   `Web.config` for the production SQL Server.
+4. Copy `ConnectionStrings.config.example` to `ConnectionStrings.config` beside
+   `Web.config` and set the SQL Server connection string there.
+   `ConnectionStrings.config` is excluded from source control; create it from
+   the deployment secret store and restrict its Windows file permissions to
+   the IIS app-pool identity and administrators.
    Copy `Secrets.config.example` to `Secrets.config` beside `Web.config` and
-   enter provider values in that local file. `Secrets.config` is excluded from
-   source control; restrict its Windows file permissions to the IIS app-pool
-   identity and administrators.
+   enter provider values in that local file. `Secrets.config` is also excluded
+   from source control.
 5. Grant the IIS application pool identity permission to execute queries against
    the database. Prefer a dedicated least-privilege SQL login for production.
 6. Bind HTTPS on the IIS site and enable URL redirection from HTTP.
