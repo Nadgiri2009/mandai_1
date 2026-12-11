@@ -16,7 +16,9 @@ namespace MandaiSystem
 
         protected override void OnInit(EventArgs e)
         {
-            ViewStateUserKey = Session.SessionID;
+            if (Session["LoginViewStateKey"] == null)
+                Session["LoginViewStateKey"] = Guid.NewGuid().ToString("N");
+            ViewStateUserKey = Convert.ToString(Session["LoginViewStateKey"]);
             base.OnInit(e);
         }
 

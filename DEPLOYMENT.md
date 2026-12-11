@@ -30,9 +30,9 @@ This project uses one classic ASP.NET Web Forms application:
    from source control.
 5. Grant the IIS application pool identity permission to execute queries against
    the database. Prefer a dedicated least-privilege SQL login for production.
-6. Bind HTTPS on the IIS site. `Web.config` requires SSL and secure cookies;
-   HTTP requests are rejected. Configure an HTTP-to-HTTPS redirect before the
-   application-level SSL requirement if a redirect is desired.
+6. Bind HTTPS on the IIS site, require SSL in IIS site settings, and configure
+   HTTP-to-HTTPS redirection at IIS or the trusted edge. `Web.config` marks
+   authentication and HTTP cookies as secure.
    Revoke and replace any provider credentials that were previously placed in
    the tracked `Web.config`; do not reuse exposed values.
 7. Create the first administrator using `database/bootstrap_admin.sql`; pass

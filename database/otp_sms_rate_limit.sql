@@ -10,14 +10,14 @@ IF NOT EXISTS (
     WHERE object_id = OBJECT_ID(N'dbo.OtpRequests')
       AND name = N'IX_OtpRequests_Mobile_CreatedAt'
 )
-    CREATE INDEX IX_OtpRequests_Mobile_CreatedAt
-        ON dbo.OtpRequests(MobileNumber, CreatedAt);
+    EXEC(N'CREATE INDEX IX_OtpRequests_Mobile_CreatedAt
+        ON dbo.OtpRequests(MobileNumber, CreatedAt);');
 
 IF NOT EXISTS (
     SELECT 1 FROM sys.indexes
     WHERE object_id = OBJECT_ID(N'dbo.OtpRequests')
       AND name = N'IX_OtpRequests_Ip_CreatedAt'
 )
-    CREATE INDEX IX_OtpRequests_Ip_CreatedAt
+    EXEC(N'CREATE INDEX IX_OtpRequests_Ip_CreatedAt
         ON dbo.OtpRequests(RequestIp, CreatedAt)
-        WHERE RequestIp IS NOT NULL;
+        WHERE RequestIp IS NOT NULL;');
