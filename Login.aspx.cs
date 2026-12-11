@@ -2,11 +2,24 @@ using System;
 using System.Data;
 using System.Data.SqlClient;
 using System.Security.Cryptography;
+using System.Web.Hosting;
 
 namespace MandaiSystem
 {
     public partial class Login : System.Web.UI.Page
     {
+        private const int OtpCooldownSeconds = 60;
+        private const int OtpMobileLimit = 3;
+        private const int OtpMobileWindowMinutes = 15;
+        private const int OtpIpLimit = 10;
+        private const int OtpIpWindowHours = 1;
+
+        protected override void OnInit(EventArgs e)
+        {
+            ViewStateUserKey = Session.SessionID;
+            base.OnInit(e);
+        }
+
         protected void btnSubmit_Click(object sender, EventArgs e)
         {
             lblMessage.Text = "";
@@ -20,50 +33,40 @@ namespace MandaiSystem
 
             if (!pnlOtp.Visible)
             {
+                var otp = GenerateOtp();
+                long otpId;
+                bool rateLimitAllowed = TryCreateOtpRequest(
+                    mobile, otp, Request.UserHostAddress, out otpId);
+                if (!rateLimitAllowed)
+                    LogLoginFailure("OTP rate limit reached.");
+
                 DataTable userCheck = Database.Table(
                     @"SELECT u.UserId,u.FullName,r.RoleName
                       FROM Users u INNER JOIN Roles r ON r.RoleId=u.RoleId
                       WHERE u.MobileNumber=@Mobile AND u.IsActive=1",
                     new SqlParameter("@Mobile", mobile));
-                if (userCheck.Rows.Count == 0)
+                bool registeredUser = userCheck.Rows.Count > 0;
+                if (!registeredUser)
                 {
                     LogLoginFailure("Mobile number is not registered as an active user.");
-                    lblMessage.Text = "This Mobile Number is not registered as an active user.";
-                    return;
                 }
 
-                var otp = new Random().Next(100000, 1000000).ToString();
-                Database.Execute(
-                    @"INSERT INTO OtpRequests(MobileNumber,OtpHash,ExpiresAt,Attempts)
-                      VALUES(@Mobile,@OtpHash,DATEADD(MINUTE,5,SYSUTCDATETIME()),0)",
-                    new SqlParameter("@Mobile", mobile),
-                    new SqlParameter("@OtpHash", Security.HashOtp(otp)));
                 string smsMode = System.Configuration.ConfigurationManager.AppSettings["Sms:Mode"] ?? "LogOnly";
-                if (!smsMode.Equals("LogOnly", StringComparison.OrdinalIgnoreCase))
+                if (registeredUser && rateLimitAllowed &&
+                    smsMode.Equals("Live", StringComparison.OrdinalIgnoreCase))
                 {
-                    var sms = SmsGateway.SendAcl(
-                        mobile,
-                        "Your OTP Number is " + otp + ". Please enter the OTP to proceed. Thank you, Mandai Department.");
-                    if (!sms.Success)
-                    {
-                        LogLoginFailure("OTP delivery failed.");
-                        lblMessage.CssClass = "error";
-                        lblMessage.Text = "OTP SMS delivery failed: " + sms.Response;
-                        return;
-                    }
+                    QueueOtpSms(mobile, otp, otpId);
                 }
-                Database.Execute(
-                    @"INSERT INTO LoginHistory(MobileNumber,Success,IPAddress,DeviceInfo)
-                      VALUES(@Mobile,0,@Ip,@Device)",
-                    new SqlParameter("@Mobile", mobile),
-                    new SqlParameter("@Ip", Request.UserHostAddress ?? ""),
-                    new SqlParameter("@Device", Request.UserAgent ?? ""));
+                else if (registeredUser)
+                {
+                    LogLoginFailure("OTP SMS delivery is not enabled.");
+                }
 
                 pnlOtp.Visible = true;
                 txtMobile.ReadOnly = true;
                 btnSubmit.Text = "Verify and sign in";
                 lblMessage.CssClass = "success";
-                lblMessage.Text = "OTP request created. In LogOnly mode the code is: " + otp;
+                lblMessage.Text = "If this number is registered, an OTP may be sent. Never share it.";
                 return;
             }
 
@@ -74,37 +77,13 @@ namespace MandaiSystem
                 lblMessage.Text = "Enter the 6-digit OTP.";
                 return;
             }
-            var row = Database.Table(
-                @"SELECT TOP 1 OtpId,OtpHash,Attempts
-                  FROM OtpRequests
-                  WHERE MobileNumber=@Mobile AND ConsumedAt IS NULL AND ExpiresAt>SYSUTCDATETIME()
-                  ORDER BY OtpId DESC",
-                new SqlParameter("@Mobile", mobile)).Rows;
-            if (row.Count == 0)
+            if (!TryConsumeOtp(mobile, otpValue))
             {
-                LogLoginFailure("OTP was expired or not requested.");
-                lblMessage.Text = "OTP expired or not requested.";
-                return;
-            }
-            var otpRow = row[0];
-            int attempts = Convert.ToInt32(otpRow["Attempts"]);
-            if (attempts >= 3)
-            {
-                LogLoginFailure("OTP attempt limit reached.");
-                lblMessage.Text = "Too many attempts. Request a new OTP.";
-                return;
-            }
-            if (!EqualsOtp(Convert.ToString(otpRow["OtpHash"]), otpValue))
-            {
-                Database.Execute("UPDATE OtpRequests SET Attempts=Attempts+1 WHERE OtpId=@OtpId",
-                    new SqlParameter("@OtpId", otpRow["OtpId"]));
                 LogLoginFailure("OTP verification failed.");
-                lblMessage.Text = "Incorrect OTP.";
+                lblMessage.Text = "The code is invalid or expired. Request a new one.";
                 return;
             }
 
-            Database.Execute("UPDATE OtpRequests SET ConsumedAt=SYSUTCDATETIME() WHERE OtpId=@OtpId",
-                new SqlParameter("@OtpId", otpRow["OtpId"]));
             DataTable user = Database.Table(
                 @"SELECT u.UserId,u.FullName,r.RoleName
                   FROM Users u INNER JOIN Roles r ON r.RoleId=u.RoleId
@@ -132,6 +111,212 @@ namespace MandaiSystem
             Response.Redirect("~/Dashboard.aspx");
         }
 
+        private static bool TryCreateOtpRequest(string mobile, string otp, string ipAddress, out long otpId)
+        {
+            otpId = 0;
+            string normalizedIp = string.IsNullOrWhiteSpace(ipAddress) ? null : ipAddress;
+
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+            {
+                int mobileRequests;
+                bool cooldownActive;
+                using (var command = new SqlCommand(
+                    @"SELECT COUNT(*),
+                             CASE WHEN MAX(CreatedAt)>=DATEADD(SECOND,-@CooldownSeconds,SYSUTCDATETIME())
+                                  THEN 1 ELSE 0 END
+                      FROM dbo.OtpRequests WITH (UPDLOCK,HOLDLOCK)
+                      WHERE MobileNumber=@Mobile
+                        AND CreatedAt>=DATEADD(MINUTE,-@WindowMinutes,SYSUTCDATETIME())",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile;
+                    command.Parameters.Add("@CooldownSeconds", SqlDbType.Int).Value = OtpCooldownSeconds;
+                    command.Parameters.Add("@WindowMinutes", SqlDbType.Int).Value = OtpMobileWindowMinutes;
+                    using (var reader = command.ExecuteReader())
+                    {
+                        reader.Read();
+                        mobileRequests = reader.GetInt32(0);
+                        cooldownActive = reader.GetInt32(1) == 1;
+                    }
+                }
+
+                if (cooldownActive || mobileRequests >= OtpMobileLimit)
+                {
+                    transaction.Rollback();
+                    return false;
+                }
+
+                if (normalizedIp != null)
+                {
+                    int ipRequests;
+                    using (var command = new SqlCommand(
+                        @"SELECT COUNT(*)
+                          FROM dbo.OtpRequests WITH (UPDLOCK,HOLDLOCK)
+                          WHERE RequestIp=@RequestIp
+                            AND CreatedAt>=DATEADD(HOUR,-@WindowHours,SYSUTCDATETIME())",
+                        connection, transaction))
+                    {
+                        command.Parameters.Add("@RequestIp", SqlDbType.VarChar, 45).Value = normalizedIp;
+                        command.Parameters.Add("@WindowHours", SqlDbType.Int).Value = OtpIpWindowHours;
+                        ipRequests = Convert.ToInt32(command.ExecuteScalar());
+                    }
+
+                    if (ipRequests >= OtpIpLimit)
+                    {
+                        transaction.Rollback();
+                        return false;
+                    }
+                }
+
+                using (var command = new SqlCommand(
+                    @"INSERT INTO dbo.OtpRequests(MobileNumber,OtpHash,ExpiresAt,Attempts,RequestIp)
+                      VALUES(@Mobile,@OtpHash,DATEADD(MINUTE,5,SYSUTCDATETIME()),0,@RequestIp);
+                      SELECT CONVERT(bigint,SCOPE_IDENTITY());",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile;
+                    command.Parameters.Add("@OtpHash", SqlDbType.VarChar, 200).Value = Security.HashOtp(otp);
+                    command.Parameters.Add("@RequestIp", SqlDbType.VarChar, 45).Value =
+                        (object)normalizedIp ?? DBNull.Value;
+                    otpId = Convert.ToInt64(command.ExecuteScalar());
+                }
+
+                transaction.Commit();
+                return true;
+            }
+        }
+
+        private static bool TryConsumeOtp(string mobile, string otp)
+        {
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+            {
+                long otpId;
+                string otpHash;
+                int attempts;
+                using (var command = new SqlCommand(
+                    @"SELECT TOP (1) OtpId,OtpHash,Attempts
+                      FROM dbo.OtpRequests WITH (UPDLOCK,HOLDLOCK)
+                      WHERE MobileNumber=@Mobile AND ConsumedAt IS NULL
+                        AND ExpiresAt>SYSUTCDATETIME()
+                      ORDER BY OtpId DESC",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = mobile;
+                    using (var reader = command.ExecuteReader())
+                    {
+                        if (!reader.Read())
+                        {
+                            transaction.Rollback();
+                            return false;
+                        }
+                        otpId = reader.GetInt64(0);
+                        otpHash = reader.GetString(1);
+                        attempts = reader.GetInt32(2);
+                    }
+                }
+
+                if (attempts >= 3)
+                {
+                    transaction.Rollback();
+                    return false;
+                }
+
+                if (!EqualsOtp(otpHash, otp))
+                {
+                    using (var command = new SqlCommand(
+                        @"UPDATE dbo.OtpRequests
+                          SET Attempts=Attempts+1
+                          WHERE OtpId=@OtpId AND Attempts<3
+                            AND ConsumedAt IS NULL AND ExpiresAt>SYSUTCDATETIME()",
+                        connection, transaction))
+                    {
+                        command.Parameters.Add("@OtpId", SqlDbType.BigInt).Value = otpId;
+                        command.ExecuteNonQuery();
+                    }
+                    transaction.Commit();
+                    return false;
+                }
+
+                using (var command = new SqlCommand(
+                    @"UPDATE dbo.OtpRequests SET ConsumedAt=SYSUTCDATETIME()
+                      WHERE OtpId=@OtpId AND Attempts<3
+                        AND ConsumedAt IS NULL AND ExpiresAt>SYSUTCDATETIME()",
+                    connection, transaction))
+                {
+                    command.Parameters.Add("@OtpId", SqlDbType.BigInt).Value = otpId;
+                    if (command.ExecuteNonQuery() != 1)
+                    {
+                        transaction.Rollback();
+                        return false;
+                    }
+                }
+
+                transaction.Commit();
+                return true;
+            }
+        }
+
+        private static void QueueOtpSms(string mobile, string otp, long otpId)
+        {
+            try
+            {
+                HostingEnvironment.QueueBackgroundWorkItem(cancellationToken =>
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        InvalidateOtp(otpId);
+                        return;
+                    }
+
+                    try
+                    {
+                        var delivery = SmsGateway.SendAcl(
+                            mobile,
+                            "Mandai sign-in code: " + otp +
+                            ". Never share it. Mandai staff will never ask for it.");
+                        if (!delivery.Success)
+                        {
+                            InvalidateOtp(otpId);
+                            System.Diagnostics.Trace.TraceWarning(
+                                "OTP SMS delivery failed for request {0}.", otpId);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Trace.TraceError(
+                            "OTP SMS worker failed for request {0}; exception type: {1}.",
+                            otpId, ex.GetType().FullName);
+                        InvalidateOtp(otpId);
+                    }
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "OTP SMS work could not be queued for request {0}; exception type: {1}.",
+                    otpId, ex.GetType().FullName);
+                InvalidateOtp(otpId);
+            }
+        }
+
+        private static void InvalidateOtp(long otpId)
+        {
+            try
+            {
+                Database.Execute(
+                    "UPDATE dbo.OtpRequests SET ConsumedAt=SYSUTCDATETIME() WHERE OtpId=@OtpId",
+                    new SqlParameter("@OtpId", otpId));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "OTP invalidation failed for request {0}; exception type: {1}.",
+                    otpId, ex.GetType().FullName);
+            }
+        }
+
         void LogLoginFailure(string reason)
         {
             AuditLogger.Write(Context, "LOGIN", "User", null,
@@ -141,6 +326,16 @@ namespace MandaiSystem
         private static bool EqualsOtp(string hash, string otp)
         {
             return string.Equals(hash, Security.HashOtp(otp), StringComparison.Ordinal);
+        }
+
+        private static string GenerateOtp()
+        {
+            byte[] bytes = new byte[4];
+            using (var random = RandomNumberGenerator.Create())
+                random.GetBytes(bytes);
+            uint value = BitConverter.ToUInt32(bytes, 0);
+            return (100000 + value % 900000)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         private static string NormalizeMobile(string value)

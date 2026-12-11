@@ -24,7 +24,9 @@
                 </div>
                 <asp:Panel runat="server" ID="pnlOtp" Visible="false" CssClass="field" style="margin-bottom:14px">
                     <asp:Label runat="server" AssociatedControlID="txtOtp" Text="One-time code" />
-                    <asp:TextBox runat="server" ID="txtOtp" CssClass="input" MaxLength="6" />
+                    <asp:TextBox runat="server" ID="txtOtp" CssClass="input" MaxLength="6"
+                        autocomplete="one-time-code" inputmode="numeric" />
+                    <p class="muted">Never share your code. Mandai staff will never ask you for it.</p>
                 </asp:Panel>
                 <asp:Label runat="server" ID="lblMessage" CssClass="error" />
                 <div style="margin-top:14px">

@@ -265,9 +265,14 @@ CREATE TABLE OtpRequests (
     OtpHash                   VARCHAR(200) NOT NULL,
     ExpiresAt                    DATETIME2 NOT NULL,
     Attempts                        INT NOT NULL DEFAULT 0,
-    ConsumedAt                         DATETIME2 NULL
+    ConsumedAt                         DATETIME2 NULL,
+    CreatedAt                          DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    RequestIp                          VARCHAR(45) NULL
 );
 CREATE INDEX IX_Otp_Mobile ON OtpRequests(MobileNumber, ExpiresAt);
+CREATE INDEX IX_OtpRequests_Mobile_CreatedAt ON OtpRequests(MobileNumber, CreatedAt);
+CREATE INDEX IX_OtpRequests_Ip_CreatedAt ON OtpRequests(RequestIp, CreatedAt)
+    WHERE RequestIp IS NOT NULL;
 
 -- Atomic, race-condition-safe per-market/per-FY receipt numbering counter.
 -- Read/incremented under UPDLOCK/HOLDLOCK by ReceiptNumberGenerator.

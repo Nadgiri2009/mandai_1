@@ -16,6 +16,8 @@ This project uses one classic ASP.NET Web Forms application:
    to add the configurable OTA/Gale Parvana fee (initial value: ₹10), and
    `database/pending_online_receipts.sql` to prepare online payment attempts
    without creating receipt records before payment succeeds. Run
+   `database/otp_sms_rate_limit.sql` to add OTP request tracking to an existing
+   database. Run
    `database/audit_log_enhancements.sql` to add audit metadata and enforce
    append-only audit entries.
 4. Copy `ConnectionStrings.config.example` to `ConnectionStrings.config` beside
@@ -28,7 +30,9 @@ This project uses one classic ASP.NET Web Forms application:
    from source control.
 5. Grant the IIS application pool identity permission to execute queries against
    the database. Prefer a dedicated least-privilege SQL login for production.
-6. Bind HTTPS on the IIS site and enable URL redirection from HTTP.
+6. Bind HTTPS on the IIS site. `Web.config` requires SSL and secure cookies;
+   HTTP requests are rejected. Configure an HTTP-to-HTTPS redirect before the
+   application-level SSL requirement if a redirect is desired.
    Revoke and replace any provider credentials that were previously placed in
    the tracked `Web.config`; do not reuse exposed values.
 7. Create the first administrator using `database/bootstrap_admin.sql`; pass
@@ -47,10 +51,14 @@ The layouts support portrait and landscape screens, touchscreen-sized controls,
 and narrow phone/tablet widths. Receipt printing uses the browser's print dialog;
 test the target thermal printer's paper width and scaling before rollout.
 
-For live OTP delivery, set `Sms:Mode` to `Live` in `Secrets.config` and provide
-the ACL app ID, user ID, password, sender ID, and approved DLT template ID.
-`LogOnly` is development-only and displays the OTP on screen. For Razorpay,
-provide the rotated Key ID and Key Secret in the same file. Set
+For live OTP delivery, `Sms:Mode` is set to `Live`; provide fresh ACL app ID,
+user ID, password, sender ID, and approved DLT template ID in `Secrets.config`.
+OTP sends are limited to one per mobile number per minute, three per number per
+15 minutes, and ten per source IP per hour. OTPs are never displayed on screen.
+SMS delivery is queued so the login response does not wait on the provider.
+The approved DLT template must match the OTP SMS text, including its warning
+never to share the code. `LogOnly` disables OTP delivery. For Razorpay, provide
+the rotated Key ID and Key Secret in the same file. Set
 `Receipts:PublicBaseUrl` to the public HTTPS site URL for receipt PDF links.
 Never commit `Secrets.config`; use the deployment secret store where available.
 

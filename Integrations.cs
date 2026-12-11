@@ -128,14 +128,21 @@ public static class SmsGateway
         var parts = new System.Collections.Generic.List<string>();
         foreach (string key in values.AllKeys)
             parts.Add(Uri.EscapeDataString(key) + "=" + Uri.EscapeDataString(values[key]));
-        string url = "https://push3.aclgateway.com/servlet/com.aclwireless.pushconnectivity.listeners.TextListener?" +
-            string.Join("&", parts);
+        string formBody = string.Join("&", parts);
 
         try
         {
-            var request = (HttpWebRequest)WebRequest.Create(url);
-            request.Method = "GET";
+            var request = (HttpWebRequest)WebRequest.Create(
+                "https://push3.aclgateway.com/servlet/com.aclwireless.pushconnectivity.listeners.TextListener");
+            request.Method = "POST";
+            request.ContentType = "application/x-www-form-urlencoded";
             request.Timeout = 30000;
+            request.ReadWriteTimeout = 30000;
+            byte[] body = Encoding.UTF8.GetBytes(formBody);
+            request.ContentLength = body.Length;
+            using (var stream = request.GetRequestStream())
+                stream.Write(body, 0, body.Length);
+
             using (var response = (HttpWebResponse)request.GetResponse())
             using (var reader = new StreamReader(response.GetResponseStream()))
                 return (response.StatusCode == HttpStatusCode.OK, reader.ReadToEnd());
