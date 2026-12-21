@@ -24,6 +24,7 @@ namespace MandaiSystem
             var table = Database.Table(
                 @"SELECT r.*,c.FullName AS CustomerName,c.MobileNumber,m.MarketName,u.FullName AS EmployeeName,
                          rt.TypeName,p.OtaGaleNo,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
+                         pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          (SELECT TOP 1 Particulars FROM ReceiptDetails d
                           WHERE d.ReceiptId=r.ReceiptId ORDER BY d.ReceiptDetailId) AS Particulars
                   FROM Receipts r
@@ -32,6 +33,8 @@ namespace MandaiSystem
                   INNER JOIN Users u ON u.UserId=r.EmployeeUserId
                   INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                   INNER JOIN PropertyDetails p ON p.PropertyId=r.PropertyId
+                  LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
+                  LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
                   WHERE r.ReceiptId=@Id AND r.IsDeleted=0",
                 new SqlParameter("@Id", ReceiptId));
@@ -73,6 +76,12 @@ namespace MandaiSystem
                 .Append("</small></dd></div>");
             AppendReceiptRow(details, "Market", Convert.ToString(r["MarketName"]));
             AppendReceiptRow(details, "Receipt type", typeName);
+            string pethName = JoinLocalizedNames(r["PethNameMr"], r["PethNameEn"]);
+            if (!string.IsNullOrWhiteSpace(pethName))
+                AppendReceiptRow(details, "Peth", pethName);
+            string zoneName = JoinLocalizedNames(r["ZoneNameMr"], r["ZoneName"]);
+            if (!string.IsNullOrWhiteSpace(zoneName))
+                AppendReceiptRow(details, "Zone", zoneName);
             AppendReceiptRow(details, "Collected by", Convert.ToString(r["EmployeeName"]));
             if (!isPheriParvana)
                 AppendReceiptRow(details, "OTA/Gale", Convert.ToString(r["OtaGaleNo"]));
@@ -186,6 +195,19 @@ namespace MandaiSystem
             return value == null || value == DBNull.Value
                 ? ""
                 : Convert.ToDateTime(value).ToString("dd-MM-yyyy");
+        }
+
+        static string JoinLocalizedNames(object marathiValue, object englishValue)
+        {
+            string marathi = marathiValue == null || marathiValue == DBNull.Value
+                ? ""
+                : Convert.ToString(marathiValue).Trim();
+            string english = englishValue == null || englishValue == DBNull.Value
+                ? ""
+                : Convert.ToString(englishValue).Trim();
+            if (string.IsNullOrWhiteSpace(marathi)) return english;
+            if (string.IsNullOrWhiteSpace(english)) return marathi;
+            return marathi + " / " + english;
         }
 
         static void AppendReceiptRow(StringBuilder html, string label, string value)

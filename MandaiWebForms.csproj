@@ -33,10 +33,15 @@
     <Compile Include="Integrations.cs" />
     <Compile Include="ReceiptPdfGenerator.cs" />
     <Compile Include="ReceiptSmsService.cs" />
+    <Compile Include="ExcelMasterService.cs" />
     <Reference Include="System" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Xml" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
@@ -62,6 +67,8 @@
     <Compile Include="Reports.aspx.designer.cs" />
     <Compile Include="AuditLogs.aspx.designer.cs" />
     <Compile Include="Masters.aspx.designer.cs" />
+    <Compile Include="MasterData.aspx.cs"><DependentUpon>MasterData.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
+    <Compile Include="MasterData.aspx.designer.cs" />
     <Compile Include="Site.master.designer.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -76,10 +83,13 @@
     <Content Include="Reports.aspx" />
     <Content Include="AuditLogs.aspx" />
     <Content Include="Masters.aspx" />
+    <Content Include="MasterData.aspx" />
     <Content Include="Site.master" />
     <Content Include="Styles\site.css" />
     <Content Include="Web.config" />
     <Content Include="Secrets.config.example" />
+    <Content Include="Peth.xlsx" />
+    <Content Include="Mandai Ota &amp; Gale Data.xlsx" />
   </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.CSharp.targets" />
   <Import Project="$(VSToolsPath)\WebApplications\Microsoft.WebApplication.targets" Condition="Exists('$(VSToolsPath)\WebApplications\Microsoft.WebApplication.targets')" />

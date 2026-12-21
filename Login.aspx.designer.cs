@@ -2,6 +2,7 @@ namespace MandaiSystem
 {
     public partial class Login
     {
+        protected System.Web.UI.WebControls.Literal ltLoginInstructions;
         protected System.Web.UI.WebControls.Panel pnlOtp;
         protected System.Web.UI.WebControls.Label lblMessage;
         protected System.Web.UI.WebControls.TextBox txtMobile;

@@ -20,6 +20,7 @@
                 <asp:BoundField DataField="IssueDate" HeaderText="Date" DataFormatString="{0:dd-MM-yyyy}" SortExpression="IssueDate" />
                 <asp:BoundField DataField="CustomerName" HeaderText="Customer" SortExpression="CustomerName" />
                 <asp:BoundField DataField="MarketName" HeaderText="Market" SortExpression="MarketName" />
+                <asp:BoundField DataField="PethName" HeaderText="Peth (Marathi)" />
                 <asp:BoundField DataField="EmployeeName" HeaderText="Created By" SortExpression="EmployeeName" />
                 <asp:BoundField DataField="TotalAmount" HeaderText="Amount" DataFormatString="{0:N2}" SortExpression="TotalAmount" />
                 <asp:BoundField DataField="PaymentMode" HeaderText="Mode" SortExpression="PaymentMode" />

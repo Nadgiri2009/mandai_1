@@ -12,6 +12,10 @@ This project uses one classic ASP.NET Web Forms application:
 1. Build `MandaiWebForms.csproj`.
 2. Publish or copy the application to the IIS site directory.
 3. Create the `MandaiSystemDb` database and run `database/schema.sql`.
+   After the base schema, run `database/peth_gale_ota_masters.sql` on both new
+   and existing installations to add the Peth, Zone, Gale/Ota, receipt-reference,
+   and import-history schema. Existing Peth rows with missing source IDs or names
+   stop the migration for manual review rather than receiving placeholder data.
    For an existing installation, run `database/ota_gale_parvana_configuration.sql`
    to add the configurable OTA/Gale Parvana fee (initial value: ₹10), and
    `database/pending_online_receipts.sql` to prepare online payment attempts
@@ -39,6 +43,21 @@ This project uses one classic ASP.NET Web Forms application:
    the administrator's mobile as the `AdminMobile` SQLCMD variable. The initial
    display name is generic and can be changed in Master Management.
 8. Configure real markets, GST values, employees, and role assignments in the app.
+9. Sign in as an Admin or SuperAdmin, open Master Management, preview the supplied
+   `Peth.xlsx` import and commit after review. Import the Gale and Ota sheets
+   separately from `Mandai Ota & Gale Data.xlsx`; each import has its own preview
+   and confirmation. Importing the workbooks is an administrator action and is
+   not performed automatically by the migration.
+
+The configured `MandaiSystemDb` has already received the Peth/Gale/Ota schema
+migration and the three approved initial workbook imports. For any other
+database, follow the migration and Admin preview/confirmation steps above.
+
+For local development only, `Login:DevelopmentMode=true` enables sign-in
+without OTP for an active registered mobile when the request is local. The
+login page explains that no OTP is sent or displayed. Never enable this setting
+on a deployed or network-accessible site; production sign-in continues to use
+the normal OTP flow.
 
 ## POS terminals and responsive use
 

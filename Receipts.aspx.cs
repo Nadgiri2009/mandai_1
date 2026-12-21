@@ -42,11 +42,13 @@ namespace MandaiSystem
         void LoadReceipts()
         {
             var sql = @"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,c.FullName AS CustomerName,
-                         m.MarketName,u.FullName AS EmployeeName,r.TotalAmount,r.PaymentMode,r.Status
+                         m.MarketName,u.FullName AS EmployeeName,r.TotalAmount,r.PaymentMode,r.Status,
+                         COALESCE(NULLIF(pm.PethNameMr,N''),pm.PethNameEn) AS PethName
                         FROM Receipts r
                         INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                         INNER JOIN Markets m ON m.MarketId=r.MarketId
                         INNER JOIN Users u ON u.UserId=r.EmployeeUserId
+                        LEFT JOIN dbo.PethMaster pm ON pm.PethId=r.PethId
                         WHERE r.IsDeleted=0 AND " + Security.ReceiptTypeVisibilityPredicate();
             var parameters = new List<SqlParameter>();
             var role = Security.CurrentRole();
@@ -87,7 +89,8 @@ namespace MandaiSystem
             if (!string.IsNullOrEmpty(txtSearch.Text))
             {
                 sql += @" AND (r.ReceiptNumber LIKE @Search OR c.FullName LIKE @Search
-                              OR m.MarketName LIKE @Search OR u.FullName LIKE @Search)";
+                              OR m.MarketName LIKE @Search OR u.FullName LIKE @Search
+                              OR pm.PethNameMr LIKE @Search OR pm.PethNameEn LIKE @Search)";
                 parameters.Add(new SqlParameter("@Search", "%" + txtSearch.Text.Trim() + "%"));
             }
             if (!string.IsNullOrEmpty(ddlMode.SelectedValue))

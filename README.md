@@ -38,7 +38,8 @@ to use their existing expiring download token.
 
 ## Database setup
 
-Create the SQL Server database, then execute `database/schema.sql`:
+Create the SQL Server database, then execute `database/schema.sql` followed by
+`database/peth_gale_ota_masters.sql`:
 
 ```text
 CREATE DATABASE MandaiSystemDb
@@ -59,6 +60,12 @@ Set the SQL Server connection string in `Web.config`:
      connectionString="Server=localhost;Database=MandaiSystemDb;Integrated Security=True;TrustServerCertificate=True"
      providerName="System.Data.SqlClient" />
 ```
+
+For existing installations, run `database/peth_gale_ota_masters.sql` after the
+base schema migration. It adds Peth and Gale/Ota masters, the Zone master where
+none exists, optional receipt Peth/Zone references, and import history. It does
+not seed records; an administrator previews and confirms the included workbooks
+from Master Management.
 
 For deployments, use IIS environment-specific `Web.config` transformations or
 replace the connection string with the deployment server settings. Keep actual

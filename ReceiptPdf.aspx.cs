@@ -118,6 +118,7 @@ namespace MandaiSystem
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,rt.TypeName,
                          u.FullName AS EmployeeName,p.OtaGaleNo,
+                         pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          fp.LicenseValidFrom,fp.LicenseValidTo,fp.BusinessType,r.ApplicantAddress,
                          (SELECT TOP 1 Particulars FROM ReceiptDetails d
                           WHERE d.ReceiptId=r.ReceiptId ORDER BY d.ReceiptDetailId) AS Particulars
@@ -127,6 +128,8 @@ namespace MandaiSystem
                   INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                   INNER JOIN Users u ON u.UserId=r.EmployeeUserId
                   INNER JOIN PropertyDetails p ON p.PropertyId=r.PropertyId
+                  LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
+                  LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
                   " + filter,
                 parameters);

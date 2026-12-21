@@ -38,6 +38,10 @@
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=types" Text="Receipt Types" />
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=gst" Text="GST Configuration" />
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=ota-gale-fee" Text="OTA/Gale Parvana Fee" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Peth" Text="Peth Master" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Gale" Text="Gale Master" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Ota" Text="Ota Master" />
+                            <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Zone" Text="Zone Master" />
                         </div>
                     </asp:Panel>
                 </nav>

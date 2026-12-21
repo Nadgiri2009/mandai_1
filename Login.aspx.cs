@@ -19,6 +19,15 @@ namespace MandaiSystem
             if (Session["LoginViewStateKey"] == null)
                 Session["LoginViewStateKey"] = Guid.NewGuid().ToString("N");
             ViewStateUserKey = Convert.ToString(Session["LoginViewStateKey"]);
+            bool developmentLoginEnabled = Request.IsLocal &&
+                string.Equals(
+                    System.Configuration.ConfigurationManager.AppSettings["Login:DevelopmentMode"],
+                    "true", StringComparison.OrdinalIgnoreCase);
+            ltLoginInstructions.Text = developmentLoginEnabled
+                ? "Local development sign-in is enabled. Enter the mobile number of an active registered user; no OTP is sent or displayed."
+                : "Enter your registered Mobile Number to receive a one-time code.";
+            if (developmentLoginEnabled)
+                btnSubmit.Text = "Sign in (local development)";
             base.OnInit(e);
         }
 

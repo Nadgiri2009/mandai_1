@@ -15,6 +15,14 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtParticulars;
         protected System.Web.UI.WebControls.Button btnCreate;
         protected System.Web.UI.WebControls.DropDownList ddlMarket;
+        protected System.Web.UI.WebControls.DropDownList ddlPeth;
+        protected System.Web.UI.WebControls.DropDownList ddlZone;
+        protected System.Web.UI.WebControls.Panel pnlCustomerLookup;
+        protected System.Web.UI.WebControls.Literal ltCustomerLookupLabel;
+        protected System.Web.UI.WebControls.TextBox txtCustomerLookup;
+        protected System.Web.UI.WebControls.Button btnCustomerLookup;
+        protected System.Web.UI.WebControls.Label lblCustomerLookupMessage;
+        protected System.Web.UI.WebControls.GridView gvCustomerLookup;
         protected System.Web.UI.WebControls.DropDownList ddlPaymentMode;
         protected System.Web.UI.WebControls.HiddenField hdnRazorpaySignature;
         protected System.Web.UI.WebControls.TextBox txtDateFrom;

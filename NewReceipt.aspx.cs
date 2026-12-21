@@ -34,6 +34,8 @@ namespace MandaiSystem
             public string Particulars { get; set; }
             public string OrderId { get; set; }
             public string OrderResponseJson { get; set; }
+            public int PethId { get; set; }
+            public int? ZoneId { get; set; }
         }
 
         [Serializable]
@@ -56,6 +58,8 @@ namespace MandaiSystem
                 txtBaseAmount.ReadOnly = !(Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin");
                 LoadMarkets();
                 LoadTypes();
+                LoadPeth();
+                LoadZones();
             }
         }
 
@@ -121,11 +125,36 @@ namespace MandaiSystem
             ddlType.Items.Insert(0, new System.Web.UI.WebControls.ListItem("Select type...", ""));
         }
 
+        void LoadPeth()
+        {
+            ddlPeth.DataSource = Database.Table(
+                @"SELECT PethId,ExternalPethId,
+                         PethNameMr + N' (' + PethNameEn + N')' AS DisplayName
+                  FROM dbo.PethMaster WHERE IsActive=1 ORDER BY ExternalPethId");
+            ddlPeth.DataTextField = "DisplayName";
+            ddlPeth.DataValueField = "PethId";
+            ddlPeth.DataBind();
+            ddlPeth.Items.Insert(0,
+                new System.Web.UI.WebControls.ListItem("Select Peth...", ""));
+        }
+
+        void LoadZones()
+        {
+            ddlZone.DataSource = Database.Table(
+                "SELECT ZoneId,ZoneName FROM dbo.ZoneMaster WHERE IsActive=1 ORDER BY ZoneName");
+            ddlZone.DataTextField = "ZoneName";
+            ddlZone.DataValueField = "ZoneId";
+            ddlZone.DataBind();
+            ddlZone.Items.Insert(0,
+                new System.Web.UI.WebControls.ListItem("No Zone", ""));
+        }
+
         protected void ddlMarket_SelectedIndexChanged(object sender, EventArgs e) { SuggestAmount(); }
         protected void ddlType_SelectedIndexChanged(object sender, EventArgs e)
         {
             pnlFeri.Visible = false;
             pnlProperty.Visible = true;
+            pnlCustomerLookup.Visible = false;
             ltPropertyLabel.Text = "OTA/Gale No.";
             if (string.IsNullOrEmpty(ddlType.SelectedValue)) { SuggestAmount(); return; }
             var typeName = Convert.ToString(Database.Scalar(
@@ -142,8 +171,20 @@ namespace MandaiSystem
             var key = (typeName ?? "").Trim().ToLowerInvariant();
             pnlFeri.Visible = Security.IsPheriParvanaType(key);
             pnlProperty.Visible = !pnlFeri.Visible;
-            if (key == "ota") ltPropertyLabel.Text = "OTA No.";
-            if (key == "gale") ltPropertyLabel.Text = "GALE No.";
+            if (key == "ota")
+            {
+                ltPropertyLabel.Text = "OTA No.";
+                ltCustomerLookupLabel.Text = "Ota Number (Gala_Ote_Number)";
+                pnlCustomerLookup.Visible = true;
+            }
+            if (key == "gale")
+            {
+                ltPropertyLabel.Text = "GALE No. (enter the existing source value)";
+                ltCustomerLookupLabel.Text = "PTN Number";
+                pnlCustomerLookup.Visible = true;
+            }
+            if (pnlFeri.Visible)
+                pnlCustomerLookup.Visible = false;
             SuggestAmount();
         }
 
@@ -278,15 +319,169 @@ namespace MandaiSystem
                 calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana, cgst, sgst, parvana, total);
         }
 
+        protected void btnCustomerLookup_Click(object sender, EventArgs e)
+        {
+            Security.RequireLogin();
+            gvCustomerLookup.DataSource = null;
+            gvCustomerLookup.DataBind();
+            string search = (txtCustomerLookup.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(search))
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "Enter the PTN or Ota identification number.";
+                return;
+            }
+
+            int typeId;
+            if (!int.TryParse(ddlType.SelectedValue, out typeId))
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "Select Gale or Ota before searching the customer master.";
+                return;
+            }
+
+            string typeName = Convert.ToString(Database.Scalar(
+                "SELECT TypeName FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+                new SqlParameter("@Id", typeId)));
+            if (!Security.CanAccessReceiptType(typeName))
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "You are not authorized to use this receipt type.";
+                return;
+            }
+            string sourceType = (typeName ?? "").Trim();
+            string identifierColumn;
+            if (sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase))
+            {
+                sourceType = "Ota";
+                identifierColumn = "GaleOtaNumber";
+            }
+            else if (sourceType.Equals("Gale", StringComparison.OrdinalIgnoreCase))
+            {
+                sourceType = "Gale";
+                identifierColumn = "PTNNumber";
+            }
+            else
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "Customer lookup is available for Gale and Ota receipts only.";
+                return;
+            }
+
+            var matches = Database.Table(
+                @"SELECT TOP 20 CustomerMasterId,SourceType,PTNNumber,GaleOtaNumber,
+                         FirstNameMr,MiddleNameMr,LastNameMr,BusinessType
+                  FROM dbo.GaleOtaCustomerMaster
+                  WHERE IsActive=1 AND SourceType=@SourceType AND " + identifierColumn + @"=@Identifier
+                  ORDER BY CustomerMasterId",
+                new SqlParameter("@SourceType", sourceType),
+                new SqlParameter("@Identifier", search));
+            gvCustomerLookup.DataSource = matches;
+            gvCustomerLookup.DataBind();
+            lblCustomerLookupMessage.CssClass = matches.Rows.Count > 0 ? "success" : "muted";
+            lblCustomerLookupMessage.Text = matches.Rows.Count > 0
+                ? matches.Rows.Count + " customer record(s) found."
+                : "No active customer record matched that identifier.";
+        }
+
+        protected void gvCustomerLookup_RowCommand(object sender, System.Web.UI.WebControls.GridViewCommandEventArgs e)
+        {
+            if (e.CommandName != "UseCustomer") return;
+            Security.RequireLogin();
+            int customerId;
+            int typeId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument), out customerId) ||
+                !int.TryParse(ddlType.SelectedValue, out typeId))
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "Select a valid customer record.";
+                return;
+            }
+            string typeName = Convert.ToString(Database.Scalar(
+                "SELECT TypeName FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+                new SqlParameter("@Id", typeId)));
+            string sourceType = (typeName ?? "").Trim();
+            if (sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase))
+                sourceType = "Ota";
+            else if (sourceType.Equals("Gale", StringComparison.OrdinalIgnoreCase))
+                sourceType = "Gale";
+            else
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "Customer lookup is available for Gale and Ota receipts only.";
+                return;
+            }
+
+            var rows = Database.Table(
+                @"SELECT CustomerMasterId,SourceType,PTNNumber,GaleOtaNumber,
+                         FirstNameMr,MiddleNameMr,LastNameMr
+                  FROM dbo.GaleOtaCustomerMaster
+                  WHERE CustomerMasterId=@Id AND SourceType=@SourceType AND IsActive=1",
+                new SqlParameter("@Id", customerId),
+                new SqlParameter("@SourceType", sourceType));
+            if (rows.Rows.Count != 1)
+            {
+                lblCustomerLookupMessage.CssClass = "error";
+                lblCustomerLookupMessage.Text = "The selected customer record is no longer active.";
+                return;
+            }
+
+            DataRow customer = rows.Rows[0];
+            var names = new System.Collections.Generic.List<string>();
+            foreach (string column in new[] { "FirstNameMr", "MiddleNameMr", "LastNameMr" })
+            {
+                string value = Convert.ToString(customer[column]).Trim();
+                if (!string.IsNullOrWhiteSpace(value)) names.Add(value);
+            }
+            txtCustomer.Text = string.Join(" ", names);
+            if (sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(Convert.ToString(customer["GaleOtaNumber"])))
+                txtProperty.Text = Convert.ToString(customer["GaleOtaNumber"]);
+            lblCustomerLookupMessage.CssClass = "success";
+            lblCustomerLookupMessage.Text = "Customer name selected. Enter the mobile number manually.";
+        }
+
         protected void btnCreate_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
             lblMessage.Text = "";
             decimal baseAmount;
-            if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue))
+            int marketId;
+            int typeId;
+            if (!int.TryParse(ddlMarket.SelectedValue, out marketId) ||
+                !int.TryParse(ddlType.SelectedValue, out typeId))
             { lblMessage.Text = "Select a market and receipt type."; return; }
-            int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
-            int typeId = Convert.ToInt32(ddlType.SelectedValue);
+            if (Convert.ToInt32(Database.Scalar(
+                "SELECT COUNT(*) FROM Markets WHERE MarketId=@MarketId AND IsActive=1",
+                new SqlParameter("@MarketId", marketId))) != 1)
+            { lblMessage.Text = "Select an active market."; return; }
+            if (Security.CurrentRole() == "Market Officer" &&
+                Convert.ToInt32(Database.Scalar(
+                    @"SELECT COUNT(*) FROM EmployeeMarketAssignment
+                      WHERE UserId=@UserId AND MarketId=@MarketId AND IsActive=1
+                        AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))",
+                    new SqlParameter("@UserId", Security.CurrentUserId()),
+                    new SqlParameter("@MarketId", marketId))) != 1)
+            { lblMessage.Text = "You are not assigned to the selected market."; return; }
+            int pethId;
+            if (!int.TryParse(ddlPeth.SelectedValue, out pethId))
+            { lblMessage.Text = "Select an active Peth."; return; }
+            int parsedZoneId;
+            int? zoneId = string.IsNullOrEmpty(ddlZone.SelectedValue)
+                ? (int?)null
+                : int.TryParse(ddlZone.SelectedValue, out parsedZoneId)
+                    ? (int?)parsedZoneId
+                    : null;
+            if (!string.IsNullOrEmpty(ddlZone.SelectedValue) && !zoneId.HasValue)
+            { lblMessage.Text = "Select an active Zone or leave it blank."; return; }
+            if (Convert.ToInt32(Database.Scalar(
+                "SELECT COUNT(*) FROM dbo.PethMaster WHERE PethId=@Id AND IsActive=1",
+                new SqlParameter("@Id", pethId))) != 1)
+            { lblMessage.Text = "Select an active Peth."; return; }
+            if (zoneId.HasValue && Convert.ToInt32(Database.Scalar(
+                "SELECT COUNT(*) FROM dbo.ZoneMaster WHERE ZoneId=@Id AND IsActive=1",
+                new SqlParameter("@Id", zoneId.Value))) != 1)
+            { lblMessage.Text = "Select an active Zone or leave it blank."; return; }
             DataTable typeTable = Database.Table(
                 "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
                 new SqlParameter("@Id", typeId));
@@ -400,7 +595,9 @@ namespace MandaiSystem
                     ApplicantAddress = txtAddress.Text.Trim(),
                     BusinessType = txtBusinessType.Text.Trim(),
                     LicenseValidFrom = isPheriParvana ? (DateTime?)pheriValidFrom : null,
-                    Particulars = txtParticulars.Text.Trim()
+                    Particulars = txtParticulars.Text.Trim(),
+                    PethId = pethId,
+                    ZoneId = zoneId
                 };
                 StartRazorpayPayment(pendingReceipt);
                 return;
@@ -438,6 +635,38 @@ namespace MandaiSystem
                 bool committed = false;
                 try
                 {
+                    using (var validate = new SqlCommand(
+                        @"SELECT
+                            (SELECT COUNT(*) FROM dbo.PethMaster WITH (UPDLOCK,HOLDLOCK)
+                             WHERE PethId=@PethId AND IsActive=1) AS PethIsActive,
+                            (SELECT COUNT(*) FROM dbo.Markets WITH (UPDLOCK,HOLDLOCK)
+                             WHERE MarketId=@MarketId AND IsActive=1) AS MarketIsActive,
+                            (SELECT COUNT(*) FROM dbo.ReceiptTypes WITH (UPDLOCK,HOLDLOCK)
+                             WHERE ReceiptTypeId=@TypeId AND IsActive=1) AS TypeIsActive,
+                            CASE WHEN @ZoneId IS NULL THEN 1 ELSE
+                                (SELECT COUNT(*) FROM dbo.ZoneMaster WITH (UPDLOCK,HOLDLOCK)
+                                 WHERE ZoneId=@ZoneId AND IsActive=1) END AS ZoneIsActive",
+                        connection, transaction))
+                    {
+                        validate.Parameters.Add("@PethId", SqlDbType.Int).Value = pethId;
+                        validate.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                        validate.Parameters.Add("@TypeId", SqlDbType.Int).Value = typeId;
+                        validate.Parameters.Add("@ZoneId", SqlDbType.Int).Value =
+                            zoneId.HasValue ? (object)zoneId.Value : DBNull.Value;
+                        using (var reader = validate.ExecuteReader())
+                        {
+                            reader.Read();
+                            if (Convert.ToInt32(reader["PethIsActive"]) != 1)
+                                throw new InvalidOperationException("The selected Peth is no longer active.");
+                            if (Convert.ToInt32(reader["MarketIsActive"]) != 1)
+                                throw new InvalidOperationException("The selected Market is no longer active.");
+                            if (Convert.ToInt32(reader["TypeIsActive"]) != 1)
+                                throw new InvalidOperationException("The selected receipt type is no longer active.");
+                            if (Convert.ToInt32(reader["ZoneIsActive"]) != 1)
+                                throw new InvalidOperationException("The selected Zone is no longer active.");
+                        }
+                    }
+
                     int customerId;
                     using (var find = new SqlCommand("SELECT CustomerId FROM Customers WHERE MobileNumber=@Mobile", connection, transaction))
                     {
@@ -542,11 +771,11 @@ namespace MandaiSystem
                         @"INSERT INTO Receipts
                           (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
                            BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
-                           AmountInWords,PaymentMode,Status,FeriParvanaPermitId,ApplicantAddress)
+                           AmountInWords,PaymentMode,Status,FeriParvanaPermitId,ApplicantAddress,PethId,ZoneId)
                           OUTPUT INSERTED.ReceiptId
                           VALUES
                           (@Number,@MarketId,@TypeId,@CustomerId,@PropertyId,@UserId,SYSUTCDATETIME(),@FY,
-                           @Base,@Reason,@CGST,@SGST,@Parvana,@Total,@Words,@Mode,@Status,@PermitId,@Address)",
+                           @Base,@Reason,@CGST,@SGST,@Parvana,@Total,@Words,@Mode,@Status,@PermitId,@Address,@PethId,@ZoneId)",
                         connection, transaction))
                     {
                         insertReceipt.Parameters.AddWithValue("@Number", receiptNumber);
@@ -567,6 +796,8 @@ namespace MandaiSystem
                         insertReceipt.Parameters.AddWithValue("@Status", "Paid");
                         insertReceipt.Parameters.AddWithValue("@PermitId", permitId == 0 ? (object)DBNull.Value : permitId);
                         insertReceipt.Parameters.AddWithValue("@Address", isPheriParvana ? (object)txtAddress.Text.Trim() : DBNull.Value);
+                        insertReceipt.Parameters.AddWithValue("@PethId", pethId);
+                        insertReceipt.Parameters.AddWithValue("@ZoneId", zoneId.HasValue ? (object)zoneId.Value : DBNull.Value);
                         receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
                     }
 
@@ -608,6 +839,8 @@ namespace MandaiSystem
                             { "receiptType", typeName },
                             { "customerId", customerId },
                             { "marketId", marketId },
+                            { "pethId", pethId },
+                            { "zoneId", zoneId },
                             { "totalAmount", total },
                             { "paymentMode", paymentMode },
                             { "status", "Paid" }
@@ -641,7 +874,9 @@ namespace MandaiSystem
                     ltReceiptNumber.Text = receiptNumber;
                     ltResultDetails.Text = BuildReceiptDetails(
                         baseAmount, cgst, sgst, parvana, total, isPheriParvana,
-                        txtAddress.Text, txtBusinessType.Text, pheriValidFrom, txtParticulars.Text);
+                        txtAddress.Text, txtBusinessType.Text, pheriValidFrom, txtParticulars.Text,
+                        ddlPeth.SelectedItem == null ? "" : ddlPeth.SelectedItem.Text,
+                        zoneId.HasValue && ddlZone.SelectedItem != null ? ddlZone.SelectedItem.Text : "");
                     if (paymentMode == "Cash" || isVerifiedOnlinePayment)
                     {
                         var smsResult = ReceiptSmsService.SendPaidReceipt(receiptId, Request.Url, false);
@@ -677,10 +912,13 @@ namespace MandaiSystem
         string BuildReceiptDetails(
             decimal baseAmount, decimal cgst, decimal sgst, decimal fee, decimal total,
             bool isPheriParvana, string address, string businessType, DateTime validFrom,
-            string particulars)
+            string particulars, string pethName, string zoneName)
         {
             var html = new System.Text.StringBuilder();
             html.Append("<dl class=\"receipt-summary\">");
+            AppendReceiptDetail(html, "Peth", pethName);
+            if (!string.IsNullOrWhiteSpace(zoneName))
+                AppendReceiptDetail(html, "Zone", zoneName);
             AppendReceiptDetail(html, "Base amount", "₹" + baseAmount.ToString("N2"), true);
             AppendReceiptDetail(html, "CGST", "₹" + cgst.ToString("N2"), true);
             AppendReceiptDetail(html, "SGST", "₹" + sgst.ToString("N2"), true);
@@ -962,6 +1200,9 @@ namespace MandaiSystem
 
             ddlMarket.SelectedValue = pendingReceipt.MarketId.ToString(CultureInfo.InvariantCulture);
             ddlType.SelectedValue = pendingReceipt.ReceiptTypeId.ToString(CultureInfo.InvariantCulture);
+            ddlPeth.SelectedValue = pendingReceipt.PethId.ToString(CultureInfo.InvariantCulture);
+            if (pendingReceipt.ZoneId.HasValue)
+                ddlZone.SelectedValue = pendingReceipt.ZoneId.Value.ToString(CultureInfo.InvariantCulture);
             txtMobile.Text = pendingReceipt.CustomerMobile;
             txtCustomer.Text = pendingReceipt.CustomerName;
             txtProperty.Text = pendingReceipt.PropertyNumber;

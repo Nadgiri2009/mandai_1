@@ -8,20 +8,59 @@
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <asp:Panel runat="server" ID="pnlForm" CssClass="card">
         <div class="grid">
-            <div class="field"><label>Employee Name</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
-            <div class="field"><label>Market</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></div>
+            <div class="field"><label>Market Name</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></div>
             <div class="field"><label>Receipt Type</label><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></div>
+            <div class="field"><label>Peth (Marathi / English) *</label><asp:DropDownList runat="server" ID="ddlPeth" CssClass="select" required="required" /></div>
+            <div class="field">
+                <label for="pethSearch">Find Peth</label>
+                <input type="search" id="pethSearch" class="input" placeholder="Marathi or English name" />
+            </div>
+            <div class="field"><label>Zone (optional)</label><asp:DropDownList runat="server" ID="ddlZone" CssClass="select" /></div>
+        </div>
+        <div class="receipt-amount-row">
+            <div class="field receipt-base-field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
+            <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
+        </div>
+        <div class="grid">
             <asp:Panel runat="server" ID="pnlProperty" CssClass="field">
                 <label><asp:Literal runat="server" ID="ltPropertyLabel" Text="OTA/Gale No." /></label>
                 <asp:TextBox runat="server" ID="txtProperty" CssClass="input" />
             </asp:Panel>
             <div class="field"><label>Customer Mobile Number</label><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></div>
             <div class="field"><label>Customer Name</label><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></div>
+            <div class="field"><label>Employee</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
         </div>
-        <div class="receipt-amount-row">
-            <div class="field receipt-base-field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
-            <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
-        </div>
+        <asp:Panel runat="server" ID="pnlCustomerLookup" Visible="false" CssClass="card">
+            <h2>Customer Master Lookup</h2>
+            <div class="toolbar">
+                <div class="field">
+                    <label><asp:Literal runat="server" ID="ltCustomerLookupLabel" Text="PTN Number" /></label>
+                    <asp:TextBox runat="server" ID="txtCustomerLookup" CssClass="input" />
+                </div>
+                <asp:Button runat="server" ID="btnCustomerLookup" CssClass="button secondary"
+                    Text="Search Customer Master" OnClick="btnCustomerLookup_Click" />
+            </div>
+            <asp:Label runat="server" ID="lblCustomerLookupMessage" CssClass="muted" />
+            <div class="table-wrap">
+                <asp:GridView runat="server" ID="gvCustomerLookup" AutoGenerateColumns="false"
+                    DataKeyNames="CustomerMasterId" OnRowCommand="gvCustomerLookup_RowCommand">
+                    <Columns>
+                        <asp:BoundField DataField="GaleOtaNumber" HeaderText="Ota Identification Number" />
+                        <asp:BoundField DataField="PTNNumber" HeaderText="PTN Number" />
+                        <asp:BoundField DataField="FirstNameMr" HeaderText="First Name (Marathi)" />
+                        <asp:BoundField DataField="MiddleNameMr" HeaderText="Middle Name (Marathi)" />
+                        <asp:BoundField DataField="LastNameMr" HeaderText="Last Name (Marathi)" />
+                        <asp:BoundField DataField="BusinessType" HeaderText="Business Type" />
+                        <asp:BoundField DataField="SourceType" HeaderText="Source" />
+                        <asp:TemplateField HeaderText="Action"><ItemTemplate>
+                            <asp:LinkButton runat="server" CommandName="UseCustomer"
+                                CommandArgument='<%# Eval("CustomerMasterId") %>' CssClass="icon-action"
+                                Text="Use customer" />
+                        </ItemTemplate></asp:TemplateField>
+                    </Columns>
+                </asp:GridView>
+            </div>
+        </asp:Panel>
         <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card receipt-details-section">
             <h2>Feri Parvana Details</h2>
             <div class="grid">
@@ -68,6 +107,23 @@
     </asp:Panel>
     <script type="text/javascript">
         (function () {
+            var pethSearch = document.getElementById('pethSearch');
+            var pethSelect = document.getElementById('<%= ddlPeth.ClientID %>');
+            if (pethSearch && pethSelect) {
+                var pethOptions = Array.prototype.slice.call(pethSelect.options);
+                pethSearch.addEventListener('input', function () {
+                    var query = (pethSearch.value || '').trim().toLocaleLowerCase();
+                    pethOptions.forEach(function (option, index) {
+                        if (index === 0) {
+                            option.hidden = false;
+                            return;
+                        }
+                        option.hidden = query.length > 0 &&
+                            option.text.toLocaleLowerCase().indexOf(query) === -1;
+                    });
+                });
+            }
+
             var amountInput = document.getElementById('<%= txtBaseAmount.ClientID %>');
             var amountRow = document.querySelector('.receipt-amount-row');
             var calculation = amountRow && amountRow.querySelector('[data-calculation-mode]');

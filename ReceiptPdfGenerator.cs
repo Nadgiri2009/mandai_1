@@ -93,6 +93,14 @@ public static class ReceiptPdfGenerator
         lines.Add(new ReceiptLine("Mobile: " + Text(receipt, "MobileNumber"), regular, false, false));
         lines.Add(new ReceiptLine("Market: " + Text(receipt, "MarketName"), regular, false, false));
         lines.Add(new ReceiptLine("Receipt type: " + Text(receipt, "TypeName"), regular, false, false));
+        string pethName = JoinLocalizedNames(
+            Text(receipt, "PethNameMr"), Text(receipt, "PethNameEn"));
+        if (!string.IsNullOrWhiteSpace(pethName))
+            lines.Add(new ReceiptLine("Peth: " + pethName, regular, false, false));
+        string zoneName = JoinLocalizedNames(
+            Text(receipt, "ZoneNameMr"), Text(receipt, "ZoneName"));
+        if (!string.IsNullOrWhiteSpace(zoneName))
+            lines.Add(new ReceiptLine("Zone: " + zoneName, regular, false, false));
 
         string validFrom = DateText(receipt, "LicenseValidFrom");
         string validTo = DateText(receipt, "LicenseValidTo");
@@ -138,6 +146,13 @@ public static class ReceiptPdfGenerator
                 regular, false, false));
         }
         return lines;
+    }
+
+    static string JoinLocalizedNames(string marathi, string english)
+    {
+        if (string.IsNullOrWhiteSpace(marathi)) return english ?? "";
+        if (string.IsNullOrWhiteSpace(english)) return marathi;
+        return marathi + " / " + english;
     }
 
     static List<string> Wrap(Graphics graphics, string value, Font font, int width)
