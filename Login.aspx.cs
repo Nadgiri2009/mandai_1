@@ -33,8 +33,31 @@ namespace MandaiSystem
                 return;
             }
 
+            string developmentMode =
+                System.Configuration.ConfigurationManager.AppSettings["Login:DevelopmentMode"] ?? "";
+            bool developmentLoginEnabled =
+                Request.IsLocal && developmentMode.Equals("true", StringComparison.OrdinalIgnoreCase);
+
             if (!pnlOtp.Visible)
             {
+                if (developmentLoginEnabled)
+                {
+                    DataTable developmentUser = Database.Table(
+                        @"SELECT u.UserId,u.FullName,r.RoleName
+                          FROM Users u INNER JOIN Roles r ON r.RoleId=u.RoleId
+                          WHERE u.MobileNumber=@Mobile AND u.IsActive=1",
+                        new SqlParameter("@Mobile", mobile));
+                    if (developmentUser.Rows.Count == 0)
+                    {
+                        LogLoginFailure("Development login mobile number was not registered.");
+                        lblMessage.Text = "This Mobile Number is not registered as an active user.";
+                        return;
+                    }
+
+                    CompleteDevelopmentLogin(developmentUser.Rows[0], mobile);
+                    return;
+                }
+
                 var otp = GenerateOtp();
                 long otpId;
                 bool rateLimitAllowed = TryCreateOtpRequest(
@@ -110,6 +133,24 @@ namespace MandaiSystem
             Security.SignIn(Convert.ToInt32(u["UserId"]), Convert.ToString(u["RoleName"]), Convert.ToString(u["FullName"]));
             AuditLogger.Write(Context, "LOGIN", "User", Convert.ToString(u["UserId"]),
                 "User signed in successfully.", null, null, true, null);
+            Response.Redirect("~/Dashboard.aspx");
+        }
+
+        private void CompleteDevelopmentLogin(DataRow user, string mobile)
+        {
+            Database.Execute("UPDATE Users SET LastLoginAt=SYSUTCDATETIME() WHERE UserId=@UserId",
+                new SqlParameter("@UserId", user["UserId"]));
+            Database.Execute(
+                @"INSERT INTO LoginHistory(UserId,MobileNumber,Success,IPAddress,DeviceInfo)
+                  VALUES(@UserId,@Mobile,1,@Ip,@Device)",
+                new SqlParameter("@UserId", user["UserId"]),
+                new SqlParameter("@Mobile", mobile),
+                new SqlParameter("@Ip", Request.UserHostAddress ?? ""),
+                new SqlParameter("@Device", Request.UserAgent ?? ""));
+            Security.SignIn(Convert.ToInt32(user["UserId"]),
+                Convert.ToString(user["RoleName"]), Convert.ToString(user["FullName"]));
+            AuditLogger.Write(Context, "LOGIN", "User", Convert.ToString(user["UserId"]),
+                "User signed in using local development login.", null, null, true, null);
             Response.Redirect("~/Dashboard.aspx");
         }
 
