@@ -38,8 +38,20 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.DropDownList ddlEmployeeRole;
         protected System.Web.UI.WebControls.Label lblMessage;
         protected System.Web.UI.WebControls.GridView gvMarkets;
+        protected System.Web.UI.WebControls.TextBox txtMarketSearch;
+        protected System.Web.UI.WebControls.Button btnSearchMarkets;
+        protected System.Web.UI.WebControls.Label lblMarketsPageInfo;
         protected System.Web.UI.WebControls.TextBox txtEmployeeEmail;
         protected System.Web.UI.WebControls.Button btnSaveGst;
         protected System.Web.UI.WebControls.HiddenField hfTypeId;
+        protected System.Web.UI.WebControls.TextBox txtTypeSearch;
+        protected System.Web.UI.WebControls.Button btnSearchTypes;
+        protected System.Web.UI.WebControls.Label lblTypesPageInfo;
+        protected System.Web.UI.WebControls.TextBox txtGstSearch;
+        protected System.Web.UI.WebControls.Button btnSearchGst;
+        protected System.Web.UI.WebControls.Label lblGstPageInfo;
+        protected System.Web.UI.WebControls.TextBox txtEmployeeSearch;
+        protected System.Web.UI.WebControls.Button btnSearchEmployees;
+        protected System.Web.UI.WebControls.Label lblEmployeesPageInfo;
     }
 }

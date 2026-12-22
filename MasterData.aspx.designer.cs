@@ -21,6 +21,7 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtPethSearch;
         protected System.Web.UI.WebControls.DropDownList ddlPethStatus;
         protected System.Web.UI.WebControls.Button btnSearchPeth;
+        protected System.Web.UI.WebControls.Label lblPethPageInfo;
         protected System.Web.UI.WebControls.GridView gvPeth;
         protected System.Web.UI.WebControls.Panel pnlCustomers;
         protected System.Web.UI.WebControls.Literal ltCustomerTitle;
@@ -42,7 +43,9 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.HiddenField hfCustomerId;
         protected System.Web.UI.WebControls.Button btnSaveCustomer;
         protected System.Web.UI.WebControls.TextBox txtCustomerSearch;
+        protected System.Web.UI.WebControls.DropDownList ddlCustomerStatus;
         protected System.Web.UI.WebControls.Button btnSearchCustomer;
+        protected System.Web.UI.WebControls.Label lblCustomerPageInfo;
         protected System.Web.UI.WebControls.GridView gvCustomers;
         protected System.Web.UI.WebControls.Panel pnlZones;
         protected System.Web.UI.WebControls.TextBox txtZoneCode;
@@ -50,6 +53,9 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.TextBox txtZoneMr;
         protected System.Web.UI.WebControls.HiddenField hfZoneId;
         protected System.Web.UI.WebControls.Button btnSaveZone;
+        protected System.Web.UI.WebControls.TextBox txtZoneSearch;
+        protected System.Web.UI.WebControls.Button btnSearchZone;
+        protected System.Web.UI.WebControls.Label lblZonePageInfo;
         protected System.Web.UI.WebControls.GridView gvZones;
     }
 }

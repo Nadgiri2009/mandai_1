@@ -67,6 +67,12 @@ namespace MandaiSystem
             gvOtaGaleFeeHistory.DataBind();
         }
 
+        protected void gvOtaGaleFeeHistory_PageIndexChanging(object sender, System.Web.UI.WebControls.GridViewPageEventArgs e)
+        {
+            gvOtaGaleFeeHistory.PageIndex = e.NewPageIndex;
+            LoadOtaGaleFeeHistory();
+        }
+
         protected void btnSaveOtaGaleFee_Click(object sender, EventArgs e)
         {
             decimal fee;
@@ -160,8 +166,28 @@ namespace MandaiSystem
 
         void LoadMarkets()
         {
-            gvMarkets.DataSource = Database.Table("SELECT * FROM Markets ORDER BY MarketName");
-            gvMarkets.DataBind();
+            string sql = "SELECT MarketId,MarketCode,MarketName,MarketNameMr,Ward,IsActive FROM Markets";
+            var parameters = new System.Collections.Generic.List<SqlParameter>();
+            string search = txtMarketSearch.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                sql += " WHERE MarketCode LIKE @Search OR MarketName LIKE @Search OR MarketNameMr LIKE @Search OR Ward LIKE @Search";
+                parameters.Add(new SqlParameter("@Search", "%" + search + "%"));
+            }
+            sql += " ORDER BY MarketName";
+            BindPagedGrid(gvMarkets, lblMarketsPageInfo, Database.Table(sql, parameters.ToArray()));
+        }
+
+        protected void btnSearchMarkets_Click(object sender, EventArgs e)
+        {
+            gvMarkets.PageIndex = 0;
+            LoadMarkets();
+        }
+
+        protected void gvMarkets_PageIndexChanging(object sender, System.Web.UI.WebControls.GridViewPageEventArgs e)
+        {
+            gvMarkets.PageIndex = e.NewPageIndex;
+            LoadMarkets();
         }
         protected void btnSaveMarket_Click(object sender, EventArgs e)
         {
@@ -219,6 +245,7 @@ namespace MandaiSystem
         }
         protected void gvMarkets_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
+            if(e.CommandName!="EditMarket" && e.CommandName!="ToggleMarket" && e.CommandName!="DeleteMarket") return;
             int id=Convert.ToInt32(e.CommandArgument);
             if(e.CommandName=="EditMarket")
             {
@@ -226,8 +253,36 @@ namespace MandaiSystem
                 hfMarketId.Value=id.ToString(); txtMarketCode.Text=Convert.ToString(r["MarketCode"]); txtMarketName.Text=Convert.ToString(r["MarketName"]);
                 txtMarketNameMr.Text=Convert.ToString(r["MarketNameMr"]); txtAddress.Text=Convert.ToString(r["Address"]); txtWard.Text=Convert.ToString(r["Ward"]);
             }
+            if(e.CommandName=="ToggleMarket")
+            {
+                using(var connection=Database.OpenConnection())
+                using(var transaction=connection.BeginTransaction())
+                {
+                    var before=ReadAuditValues(connection,transaction,
+                        "SELECT MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive FROM Markets WHERE MarketId=@Id",id);
+                    using(var update=new SqlCommand(
+                        "UPDATE Markets SET IsActive=CASE WHEN IsActive=1 THEN 0 ELSE 1 END WHERE MarketId=@Id",
+                        connection,transaction))
+                    {
+                        update.Parameters.Add("@Id",SqlDbType.Int).Value=id;
+                        if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("The market status could not be changed.");
+                    }
+                    var after=ReadAuditValues(connection,transaction,
+                        "SELECT MarketCode,MarketName,MarketNameMr,Address,Ward,IsActive FROM Markets WHERE MarketId=@Id",id);
+                    AuditLogger.Write(connection,transaction,Context,"STATUS_CHANGE","Market",id.ToString(),
+                        "Market active status changed.",before,after,true,null);
+                    transaction.Commit();
+                }
+                LoadMarkets();
+            }
             if(e.CommandName=="DeleteMarket")
             {
+                if (Security.CurrentRole() != "SuperAdmin")
+                {
+                    lblMessage.CssClass="error";
+                    lblMessage.Text="Only a SuperAdmin can delete a market.";
+                    return;
+                }
                 try
                 {
                     using (var connection = Database.OpenConnection())
@@ -259,7 +314,21 @@ namespace MandaiSystem
         }
 
         void LoadTypes()
-        { gvTypes.DataSource=Database.Table("SELECT * FROM ReceiptTypes ORDER BY TypeName"); gvTypes.DataBind(); }
+        {
+            string sql="SELECT ReceiptTypeId,TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,IsActive FROM ReceiptTypes";
+            var parameters=new System.Collections.Generic.List<SqlParameter>();
+            string search=txtTypeSearch.Text.Trim();
+            if(!string.IsNullOrWhiteSpace(search))
+            {
+                sql+=" WHERE TypeName LIKE @Search";
+                parameters.Add(new SqlParameter("@Search","%"+search+"%"));
+            }
+            sql+=" ORDER BY TypeName";
+            BindPagedGrid(gvTypes,lblTypesPageInfo,Database.Table(sql,parameters.ToArray()));
+        }
+        protected void btnSearchTypes_Click(object sender,EventArgs e){gvTypes.PageIndex=0;LoadTypes();}
+        protected void gvTypes_PageIndexChanging(object sender,System.Web.UI.WebControls.GridViewPageEventArgs e)
+        {gvTypes.PageIndex=e.NewPageIndex;LoadTypes();}
         protected void btnSaveType_Click(object sender,EventArgs e)
         {
             decimal baseAmount,cgst,sgst;
@@ -304,9 +373,35 @@ namespace MandaiSystem
         }
         protected void gvTypes_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
-            if(e.CommandName!="EditType")return;
-            int id=Convert.ToInt32(e.CommandArgument);var r=Database.Table("SELECT * FROM ReceiptTypes WHERE ReceiptTypeId=@Id",new SqlParameter("@Id",id)).Rows[0];
-            hfTypeId.Value=id.ToString();txtTypeName.Text=Convert.ToString(r["TypeName"]);txtFixedBase.Text=r["FixedBaseAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedBaseAmount"]).ToString("0.00");txtFixedCgst.Text=r["FixedCGSTAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedCGSTAmount"]).ToString("0.00");txtFixedSgst.Text=r["FixedSGSTAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedSGSTAmount"]).ToString("0.00");
+            if(e.CommandName!="EditType" && e.CommandName!="ToggleType") return;
+            int id=Convert.ToInt32(e.CommandArgument);
+            if(e.CommandName=="EditType")
+            {
+                var r=Database.Table("SELECT * FROM ReceiptTypes WHERE ReceiptTypeId=@Id",new SqlParameter("@Id",id)).Rows[0];
+                hfTypeId.Value=id.ToString();txtTypeName.Text=Convert.ToString(r["TypeName"]);txtFixedBase.Text=r["FixedBaseAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedBaseAmount"]).ToString("0.00");txtFixedCgst.Text=r["FixedCGSTAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedCGSTAmount"]).ToString("0.00");txtFixedSgst.Text=r["FixedSGSTAmount"]==DBNull.Value?"":Convert.ToDecimal(r["FixedSGSTAmount"]).ToString("0.00");
+            }
+            if(e.CommandName=="ToggleType")
+            {
+                using(var connection=Database.OpenConnection())
+                using(var transaction=connection.BeginTransaction())
+                {
+                    var before=ReadAuditValues(connection,transaction,
+                        "SELECT TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",id);
+                    using(var update=new SqlCommand(
+                        "UPDATE ReceiptTypes SET IsActive=CASE WHEN IsActive=1 THEN 0 ELSE 1 END WHERE ReceiptTypeId=@Id",
+                        connection,transaction))
+                    {
+                        update.Parameters.Add("@Id",SqlDbType.Int).Value=id;
+                        if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("The receipt type status could not be changed.");
+                    }
+                    var after=ReadAuditValues(connection,transaction,
+                        "SELECT TypeName,IsActive,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id",id);
+                    AuditLogger.Write(connection,transaction,Context,"STATUS_CHANGE","ReceiptType",id.ToString(),
+                        "Receipt type active status changed.",before,after,true,null);
+                    transaction.Commit();
+                }
+                LoadTypes();
+            }
         }
 
         void LoadGst()
@@ -314,10 +409,21 @@ namespace MandaiSystem
             ddlGstMarket.Items.Clear();ddlGstMarket.Items.Add(new System.Web.UI.WebControls.ListItem("Global",""));
             foreach(DataRow r in Database.Table("SELECT MarketId,MarketName FROM Markets WHERE IsActive=1 ORDER BY MarketName").Rows)
                 ddlGstMarket.Items.Add(new System.Web.UI.WebControls.ListItem(Convert.ToString(r["MarketName"]),Convert.ToString(r["MarketId"])));
-            gvGst.DataSource=Database.Table(@"SELECT COALESCE(m.MarketName,'Global') AS MarketName,g.CGSTPercent,g.SGSTPercent,g.ParvanaFeeAmount,g.EffectiveFrom
-                                              FROM GSTConfiguration g LEFT JOIN Markets m ON m.MarketId=g.MarketId ORDER BY g.EffectiveFrom DESC");
-            gvGst.DataBind();
+            string sql=@"SELECT COALESCE(m.MarketName,'Global') AS MarketName,g.CGSTPercent,g.SGSTPercent,g.ParvanaFeeAmount,g.EffectiveFrom
+                         FROM GSTConfiguration g LEFT JOIN Markets m ON m.MarketId=g.MarketId";
+            var parameters=new System.Collections.Generic.List<SqlParameter>();
+            string search=txtGstSearch.Text.Trim();
+            if(!string.IsNullOrWhiteSpace(search))
+            {
+                sql+=" WHERE COALESCE(m.MarketName,'Global') LIKE @Search";
+                parameters.Add(new SqlParameter("@Search","%"+search+"%"));
+            }
+            sql+=" ORDER BY g.EffectiveFrom DESC";
+            BindPagedGrid(gvGst,lblGstPageInfo,Database.Table(sql,parameters.ToArray()));
         }
+        protected void btnSearchGst_Click(object sender,EventArgs e){gvGst.PageIndex=0;LoadGst();}
+        protected void gvGst_PageIndexChanging(object sender,System.Web.UI.WebControls.GridViewPageEventArgs e)
+        {gvGst.PageIndex=e.NewPageIndex;LoadGst();}
         protected void btnSaveGst_Click(object sender,EventArgs e)
         {
             decimal cgst,sgst,fee;DateTime effective;
@@ -354,12 +460,23 @@ namespace MandaiSystem
 
         void LoadEmployees()
         {
-            gvEmployees.DataSource=Database.Table(@"SELECT u.UserId,u.FullName,u.MobileNumber,u.IsActive,r.RoleName
-                                                    FROM Users u INNER JOIN Roles r ON r.RoleId=u.RoleId ORDER BY u.FullName");
-            gvEmployees.DataBind();
+            string sql=@"SELECT u.UserId,u.FullName,u.MobileNumber,u.IsActive,r.RoleName
+                         FROM Users u INNER JOIN Roles r ON r.RoleId=u.RoleId";
+            var parameters=new System.Collections.Generic.List<SqlParameter>();
+            string search=txtEmployeeSearch.Text.Trim();
+            if(!string.IsNullOrWhiteSpace(search))
+            {
+                sql+=" WHERE u.FullName LIKE @Search OR u.MobileNumber LIKE @Search OR r.RoleName LIKE @Search";
+                parameters.Add(new SqlParameter("@Search","%"+search+"%"));
+            }
+            sql+=" ORDER BY u.FullName";
+            BindPagedGrid(gvEmployees,lblEmployeesPageInfo,Database.Table(sql,parameters.ToArray()));
             ddlEmployeeRole.DataSource=Database.Table("SELECT RoleId,RoleName FROM Roles WHERE IsActive=1 ORDER BY RoleName");
             ddlEmployeeRole.DataTextField="RoleName";ddlEmployeeRole.DataValueField="RoleId";ddlEmployeeRole.DataBind();
         }
+        protected void btnSearchEmployees_Click(object sender,EventArgs e){gvEmployees.PageIndex=0;LoadEmployees();}
+        protected void gvEmployees_PageIndexChanging(object sender,System.Web.UI.WebControls.GridViewPageEventArgs e)
+        {gvEmployees.PageIndex=e.NewPageIndex;LoadEmployees();}
         protected void btnSaveEmployee_Click(object sender,EventArgs e)
         {
             var digits=txtEmployeeMobile.Text.Trim();
@@ -437,9 +554,63 @@ namespace MandaiSystem
         }
         protected void gvEmployees_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
-            if(e.CommandName!="EditEmployee")return;
-            int id=Convert.ToInt32(e.CommandArgument);var r=Database.Table("SELECT * FROM Users WHERE UserId=@Id",new SqlParameter("@Id",id)).Rows[0];
-            hfEmployeeId.Value=id.ToString();txtEmployeeMobile.Text=Convert.ToString(r["MobileNumber"]);txtEmployeeName.Text=Convert.ToString(r["FullName"]);txtEmployeeEmail.Text=Convert.ToString(r["Email"]);ddlEmployeeRole.SelectedValue=Convert.ToString(r["RoleId"]);
+            if(e.CommandName!="EditEmployee" && e.CommandName!="ToggleEmployee") return;
+            int id=Convert.ToInt32(e.CommandArgument);
+            if(e.CommandName=="EditEmployee")
+            {
+                var r=Database.Table("SELECT * FROM Users WHERE UserId=@Id",new SqlParameter("@Id",id)).Rows[0];
+                hfEmployeeId.Value=id.ToString();txtEmployeeMobile.Text=Convert.ToString(r["MobileNumber"]);txtEmployeeName.Text=Convert.ToString(r["FullName"]);txtEmployeeEmail.Text=Convert.ToString(r["Email"]);ddlEmployeeRole.SelectedValue=Convert.ToString(r["RoleId"]);
+            }
+            if(e.CommandName=="ToggleEmployee")
+            {
+                if(id==Security.CurrentUserId())
+                {
+                    lblMessage.CssClass="error";
+                    lblMessage.Text="You cannot deactivate your own account.";
+                    return;
+                }
+                using(var connection=Database.OpenConnection())
+                using(var transaction=connection.BeginTransaction())
+                {
+                    var before=ReadAuditValues(connection,transaction,
+                        @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
+                          FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId WHERE u.UserId=@Id",id);
+                    if(Security.CurrentRole()!="SuperAdmin" &&
+                       string.Equals(Convert.ToString(before["RoleName"]),"SuperAdmin",StringComparison.OrdinalIgnoreCase))
+                    {
+                        transaction.Rollback();
+                        lblMessage.CssClass="error";
+                        lblMessage.Text="Only a SuperAdmin can change another SuperAdmin account.";
+                        return;
+                    }
+                    using(var update=new SqlCommand(
+                        "UPDATE Users SET IsActive=CASE WHEN IsActive=1 THEN 0 ELSE 1 END,UpdatedAt=SYSUTCDATETIME() WHERE UserId=@Id",
+                        connection,transaction))
+                    {
+                        update.Parameters.Add("@Id",SqlDbType.Int).Value=id;
+                        if(update.ExecuteNonQuery()!=1)throw new InvalidOperationException("The employee status could not be changed.");
+                    }
+                    var after=ReadAuditValues(connection,transaction,
+                        @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
+                          FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId WHERE u.UserId=@Id",id);
+                    AuditLogger.Write(connection,transaction,Context,"STATUS_CHANGE","Employee",id.ToString(),
+                        "Employee active status changed.",before,after,true,null);
+                    transaction.Commit();
+                }
+                LoadEmployees();
+            }
+        }
+
+        static void BindPagedGrid(System.Web.UI.WebControls.GridView grid,
+            System.Web.UI.WebControls.Label summary, DataTable data)
+        {
+            int pageCount=Math.Max(1,(int)Math.Ceiling((double)data.Rows.Count/grid.PageSize));
+            if(grid.PageIndex>=pageCount)grid.PageIndex=pageCount-1;
+            grid.DataSource=data;
+            grid.DataBind();
+            summary.Text=data.Rows.Count==0
+                ? "No records found."
+                : "Page "+(grid.PageIndex+1)+" of "+pageCount+" | "+data.Rows.Count+" total records";
         }
 
         static System.Collections.Generic.Dictionary<string,object> ReadAuditValues(

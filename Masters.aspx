@@ -22,9 +22,39 @@
         </div>
         <asp:HiddenField runat="server" ID="hfMarketId" />
         <asp:Button runat="server" ID="btnSaveMarket" CssClass="button" Text="Save Market" OnClick="btnSaveMarket_Click" />
-        <div class="table-wrap" style="margin-top:16px"><asp:GridView runat="server" ID="gvMarkets" AutoGenerateColumns="false" OnRowCommand="gvMarkets_RowCommand">
-            <Columns><asp:BoundField DataField="MarketCode" HeaderText="Code" /><asp:BoundField DataField="MarketName" HeaderText="Name" /><asp:BoundField DataField="Ward" HeaderText="Ward" /><asp:CheckBoxField DataField="IsActive" HeaderText="Active" /><asp:TemplateField HeaderText="Actions"><ItemTemplate><div class="actions"><asp:LinkButton runat="server" CssClass="icon-action" CommandName="EditMarket" CommandArgument='<%# Eval("MarketId") %>' ToolTip="Edit market" aria-label="Edit market"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg></asp:LinkButton><asp:LinkButton runat="server" CssClass="icon-action delete-action" Visible='<%# Security.CurrentRole()=="SuperAdmin" %>' CommandName="DeleteMarket" CommandArgument='<%# Eval("MarketId") %>' ToolTip="Delete market" aria-label="Delete market" OnClientClick="return confirm('Delete this market?');"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></asp:LinkButton></div></ItemTemplate></asp:TemplateField></Columns>
-        </asp:GridView></div>
+        <div class="toolbar">
+            <asp:TextBox runat="server" ID="txtMarketSearch" CssClass="input" Placeholder="Search markets" />
+            <asp:Button runat="server" ID="btnSearchMarkets" CssClass="button secondary" Text="Search" OnClick="btnSearchMarkets_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblMarketsPageInfo" CssClass="muted" />
+        <div class="table-wrap master-table-wrap">
+            <asp:GridView runat="server" ID="gvMarkets" AllowPaging="true" PageSize="10" AutoGenerateColumns="false" OnPageIndexChanging="gvMarkets_PageIndexChanging" OnRowCommand="gvMarkets_RowCommand">
+                <Columns>
+                    <asp:BoundField DataField="MarketId" HeaderText="ID" />
+                    <asp:BoundField DataField="MarketCode" HeaderText="Code" />
+                    <asp:BoundField DataField="MarketName" HeaderText="Name" />
+                    <asp:BoundField DataField="MarketNameMr" HeaderText="Name (Marathi)" />
+                    <asp:BoundField DataField="Ward" HeaderText="Ward" />
+                    <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
+                    <asp:TemplateField HeaderText="Actions"><ItemTemplate><div class="actions">
+                        <asp:LinkButton runat="server" CssClass="icon-action" CommandName="EditMarket" CommandArgument='<%# Eval("MarketId") %>' ToolTip="Edit market" aria-label="Edit market">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                        </asp:LinkButton>
+                        <asp:LinkButton runat="server" CssClass="icon-action" CommandName="ToggleMarket" CommandArgument='<%# Eval("MarketId") %>'
+                            ToolTip='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate market" : "Activate market" %>'
+                            aria-label='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate market" : "Activate market" %>'
+                            OnClientClick='<%# Convert.ToBoolean(Eval("IsActive")) ? "return confirm(\"Deactivate this market?\");" : "" %>'>
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v5h-2zm0 7h2v2h-2z"/></svg>
+                        </asp:LinkButton>
+                        <asp:LinkButton runat="server" CssClass="icon-action delete-action" Visible='<%# Security.CurrentRole()=="SuperAdmin" %>' CommandName="DeleteMarket" CommandArgument='<%# Eval("MarketId") %>' ToolTip="Delete market" aria-label="Delete market" OnClientClick="return confirm('Delete this market?');">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                        </asp:LinkButton>
+                    </div></ItemTemplate></asp:TemplateField>
+                </Columns>
+                <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+                <EmptyDataTemplate>No markets match this search.</EmptyDataTemplate>
+            </asp:GridView>
+        </div>
     </asp:Panel>
     <asp:Panel runat="server" ID="pnlOtaGaleFee" Visible="false" CssClass="card">
         <h2>OTA/Gale Parvana Fee</h2>
@@ -37,7 +67,7 @@
         <div class="fee-history">
             <h3>Fee Change History</h3>
             <div class="table-wrap">
-                <asp:GridView runat="server" ID="gvOtaGaleFeeHistory" AutoGenerateColumns="false" EmptyDataText="No fee changes have been recorded yet.">
+                <asp:GridView runat="server" ID="gvOtaGaleFeeHistory" AllowPaging="true" PageSize="10" AutoGenerateColumns="false" OnPageIndexChanging="gvOtaGaleFeeHistory_PageIndexChanging" EmptyDataText="No fee changes have been recorded yet.">
                     <Columns>
                         <asp:BoundField DataField="SerialNumber" HeaderText="Sr. No." />
                         <asp:BoundField DataField="ChangedAt" HeaderText="Changed At (UTC)" DataFormatString="{0:dd-MM-yyyy HH:mm}" />
@@ -59,7 +89,34 @@
         </div>
         <asp:HiddenField runat="server" ID="hfTypeId" />
         <asp:Button runat="server" ID="btnSaveType" CssClass="button" Text="Save Receipt Type" OnClick="btnSaveType_Click" />
-        <asp:GridView runat="server" ID="gvTypes" AutoGenerateColumns="false" CssClass="table-wrap" OnRowCommand="gvTypes_RowCommand"><Columns><asp:BoundField DataField="TypeName" HeaderText="Type" /><asp:BoundField DataField="FixedBaseAmount" HeaderText="Base" DataFormatString="{0:N2}" /><asp:BoundField DataField="FixedCGSTAmount" HeaderText="CGST" DataFormatString="{0:N2}" /><asp:BoundField DataField="FixedSGSTAmount" HeaderText="SGST" DataFormatString="{0:N2}" /><asp:TemplateField HeaderText="Actions"><ItemTemplate><asp:LinkButton runat="server" CssClass="icon-action" CommandName="EditType" CommandArgument='<%# Eval("ReceiptTypeId") %>' ToolTip="Edit receipt type" aria-label="Edit receipt type"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg></asp:LinkButton></ItemTemplate></asp:TemplateField></Columns></asp:GridView>
+        <div class="toolbar">
+            <asp:TextBox runat="server" ID="txtTypeSearch" CssClass="input" Placeholder="Search receipt types" />
+            <asp:Button runat="server" ID="btnSearchTypes" CssClass="button secondary" Text="Search" OnClick="btnSearchTypes_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblTypesPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvTypes" AllowPaging="true" PageSize="10" AutoGenerateColumns="false" CssClass="table-wrap" OnPageIndexChanging="gvTypes_PageIndexChanging" OnRowCommand="gvTypes_RowCommand">
+            <Columns>
+                <asp:BoundField DataField="ReceiptTypeId" HeaderText="ID" />
+                <asp:BoundField DataField="TypeName" HeaderText="Type" />
+                <asp:BoundField DataField="FixedBaseAmount" HeaderText="Base" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="FixedCGSTAmount" HeaderText="CGST" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="FixedSGSTAmount" HeaderText="SGST" DataFormatString="{0:N2}" />
+                <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
+                <asp:TemplateField HeaderText="Actions"><ItemTemplate><div class="actions">
+                    <asp:LinkButton runat="server" CssClass="icon-action" CommandName="EditType" CommandArgument='<%# Eval("ReceiptTypeId") %>' ToolTip="Edit receipt type" aria-label="Edit receipt type">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                    </asp:LinkButton>
+                    <asp:LinkButton runat="server" CssClass="icon-action" CommandName="ToggleType" CommandArgument='<%# Eval("ReceiptTypeId") %>'
+                        ToolTip='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate receipt type" : "Activate receipt type" %>'
+                        aria-label='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate receipt type" : "Activate receipt type" %>'
+                        OnClientClick='<%# Convert.ToBoolean(Eval("IsActive")) ? "return confirm(\"Deactivate this receipt type?\");" : "" %>'>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v5h-2zm0 7h2v2h-2z"/></svg>
+                    </asp:LinkButton>
+                </div></ItemTemplate></asp:TemplateField>
+            </Columns>
+            <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+            <EmptyDataTemplate>No receipt types match this search.</EmptyDataTemplate>
+        </asp:GridView>
     </asp:Panel>
     <asp:Panel runat="server" ID="pnlGst" Visible="false" CssClass="card">
         <h2>GST Configuration</h2>
@@ -71,7 +128,22 @@
             <div class="field"><label>Effective From</label><asp:TextBox runat="server" ID="txtEffective" CssClass="input" TextMode="Date" /></div>
         </div>
         <asp:Button runat="server" ID="btnSaveGst" CssClass="button" Text="Save GST Configuration" OnClick="btnSaveGst_Click" />
-        <asp:GridView runat="server" ID="gvGst" AutoGenerateColumns="false" CssClass="table-wrap"><Columns><asp:BoundField DataField="MarketName" HeaderText="Market" /><asp:BoundField DataField="CGSTPercent" HeaderText="CGST %" /><asp:BoundField DataField="SGSTPercent" HeaderText="SGST %" /><asp:BoundField DataField="ParvanaFeeAmount" HeaderText="Fee" DataFormatString="{0:N2}" /><asp:BoundField DataField="EffectiveFrom" HeaderText="From" DataFormatString="{0:dd-MM-yyyy}" /></Columns></asp:GridView>
+        <div class="toolbar">
+            <asp:TextBox runat="server" ID="txtGstSearch" CssClass="input" Placeholder="Search market" />
+            <asp:Button runat="server" ID="btnSearchGst" CssClass="button secondary" Text="Search" OnClick="btnSearchGst_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblGstPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvGst" AllowPaging="true" PageSize="10" AutoGenerateColumns="false" CssClass="table-wrap" OnPageIndexChanging="gvGst_PageIndexChanging">
+            <Columns>
+                <asp:BoundField DataField="MarketName" HeaderText="Market" />
+                <asp:BoundField DataField="CGSTPercent" HeaderText="CGST %" />
+                <asp:BoundField DataField="SGSTPercent" HeaderText="SGST %" />
+                <asp:BoundField DataField="ParvanaFeeAmount" HeaderText="Fee" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="EffectiveFrom" HeaderText="From" DataFormatString="{0:dd-MM-yyyy}" />
+            </Columns>
+            <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+            <EmptyDataTemplate>No GST configurations match this search.</EmptyDataTemplate>
+        </asp:GridView>
     </asp:Panel>
     <asp:Panel runat="server" ID="pnlEmployees" Visible="false" CssClass="card">
         <h2>Employees and Market Officers</h2>
@@ -83,6 +155,33 @@
         </div>
         <asp:HiddenField runat="server" ID="hfEmployeeId" />
         <asp:Button runat="server" ID="btnSaveEmployee" CssClass="button" Text="Save Employee" OnClick="btnSaveEmployee_Click" />
-        <asp:GridView runat="server" ID="gvEmployees" AutoGenerateColumns="false" CssClass="table-wrap" OnRowCommand="gvEmployees_RowCommand"><Columns><asp:BoundField DataField="FullName" HeaderText="Name" /><asp:BoundField DataField="MobileNumber" HeaderText="Mobile" /><asp:BoundField DataField="RoleName" HeaderText="Role" /><asp:CheckBoxField DataField="IsActive" HeaderText="Active" /><asp:TemplateField HeaderText="Actions"><ItemTemplate><asp:LinkButton runat="server" CssClass="icon-action" CommandName="EditEmployee" CommandArgument='<%# Eval("UserId") %>' ToolTip="Edit employee" aria-label="Edit employee"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg></asp:LinkButton></ItemTemplate></asp:TemplateField></Columns></asp:GridView>
+        <div class="toolbar">
+            <asp:TextBox runat="server" ID="txtEmployeeSearch" CssClass="input" Placeholder="Search name, mobile or role" />
+            <asp:Button runat="server" ID="btnSearchEmployees" CssClass="button secondary" Text="Search" OnClick="btnSearchEmployees_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblEmployeesPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvEmployees" AllowPaging="true" PageSize="10" AutoGenerateColumns="false" CssClass="table-wrap" OnPageIndexChanging="gvEmployees_PageIndexChanging" OnRowCommand="gvEmployees_RowCommand">
+            <Columns>
+                <asp:BoundField DataField="UserId" HeaderText="ID" />
+                <asp:BoundField DataField="FullName" HeaderText="Name" />
+                <asp:BoundField DataField="MobileNumber" HeaderText="Mobile" />
+                <asp:BoundField DataField="RoleName" HeaderText="Role" />
+                <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
+                <asp:TemplateField HeaderText="Actions"><ItemTemplate><div class="actions">
+                    <asp:LinkButton runat="server" CssClass="icon-action" CommandName="EditEmployee" CommandArgument='<%# Eval("UserId") %>' ToolTip="Edit employee" aria-label="Edit employee">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                    </asp:LinkButton>
+                    <asp:LinkButton runat="server" CssClass="icon-action" CommandName="ToggleEmployee" CommandArgument='<%# Eval("UserId") %>'
+                        Visible='<%# Security.CurrentRole()=="SuperAdmin" || (Convert.ToString(Eval("RoleName"))!="SuperAdmin" && Convert.ToInt32(Eval("UserId"))!=Security.CurrentUserId()) %>'
+                        ToolTip='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate employee" : "Activate employee" %>'
+                        aria-label='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate employee" : "Activate employee" %>'
+                        OnClientClick='<%# Convert.ToBoolean(Eval("IsActive")) ? "return confirm(\"Deactivate this employee?\");" : "" %>'>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v5h-2zm0 7h2v2h-2z"/></svg>
+                    </asp:LinkButton>
+                </div></ItemTemplate></asp:TemplateField>
+            </Columns>
+            <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+            <EmptyDataTemplate>No employees match this search.</EmptyDataTemplate>
+        </asp:GridView>
     </asp:Panel>
 </asp:Content>

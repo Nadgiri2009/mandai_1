@@ -116,6 +116,8 @@ namespace MandaiSystem
             return Database.Table(
                 @"SELECT TOP 1 r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
+                         COALESCE(rs.PreviousPendingAmount,0) AS PreviousPendingAmount,
+                         COALESCE(rs.CurrentAmount,r.TotalAmount) AS CurrentAmount,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,rt.TypeName,
                          u.FullName AS EmployeeName,p.OtaGaleNo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
@@ -131,6 +133,7 @@ namespace MandaiSystem
                   LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
                   LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+                  LEFT JOIN ReceiptSettlement rs ON rs.ReceiptId=r.ReceiptId
                   " + filter,
                 parameters);
         }

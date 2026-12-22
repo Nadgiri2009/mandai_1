@@ -134,6 +134,12 @@ public static class ReceiptPdfGenerator
         lines.Add(new ReceiptLine("CGST: Rs. " + Money(receipt, "CGSTAmount"), regular, false, false));
         lines.Add(new ReceiptLine("SGST: Rs. " + Money(receipt, "SGSTAmount"), regular, false, false));
         lines.Add(new ReceiptLine("Parvana fee: Rs. " + Money(receipt, "ParvanaFeeAmount"), regular, false, false));
+        if (receipt.Table.Columns.Contains("PreviousPendingAmount") &&
+            receipt["PreviousPendingAmount"] != DBNull.Value &&
+            Convert.ToDecimal(receipt["PreviousPendingAmount"]) > 0m)
+            lines.Add(new ReceiptLine("Previous outstanding: Rs. " + Money(receipt, "PreviousPendingAmount"),
+                regular, false, false));
+        lines.Add(new ReceiptLine("Current amount: Rs. " + Money(receipt, "CurrentAmount"), regular, false, false));
         lines.Add(new ReceiptLine("TOTAL: Rs. " + Money(receipt, "TotalAmount"), bold, false, false));
         lines.Add(new ReceiptLine("", regular, false, true));
         lines.Add(new ReceiptLine("Amount in words:", bold, false, false));

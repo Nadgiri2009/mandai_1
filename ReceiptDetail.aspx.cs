@@ -22,7 +22,9 @@ namespace MandaiSystem
         void LoadReceipt()
         {
             var table = Database.Table(
-                @"SELECT r.*,c.FullName AS CustomerName,c.MobileNumber,m.MarketName,u.FullName AS EmployeeName,
+                @"SELECT r.*,COALESCE(rs.PreviousPendingAmount,0) AS PreviousPendingAmount,
+                         COALESCE(rs.CurrentAmount,r.TotalAmount) AS CurrentAmount,
+                         c.FullName AS CustomerName,c.MobileNumber,m.MarketName,u.FullName AS EmployeeName,
                          rt.TypeName,p.OtaGaleNo,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          (SELECT TOP 1 Particulars FROM ReceiptDetails d
@@ -36,6 +38,7 @@ namespace MandaiSystem
                   LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
                   LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+                  LEFT JOIN ReceiptSettlement rs ON rs.ReceiptId=r.ReceiptId
                   WHERE r.ReceiptId=@Id AND r.IsDeleted=0",
                 new SqlParameter("@Id", ReceiptId));
             if (table.Rows.Count == 0)
@@ -97,10 +100,13 @@ namespace MandaiSystem
             }
 
             details.Append("</dl><section class=\"receipt-amounts\" aria-label=\"Receipt amount breakdown\">");
+            if (Convert.ToDecimal(r["PreviousPendingAmount"]) > 0m)
+                AppendAmountRow(details, "Previous outstanding", r["PreviousPendingAmount"]);
             AppendAmountRow(details, "Base amount", r["BaseAmount"]);
             AppendAmountRow(details, "CGST", r["CGSTAmount"]);
             AppendAmountRow(details, "SGST", r["SGSTAmount"]);
             AppendAmountRow(details, "Parvana fee", r["ParvanaFeeAmount"]);
+            AppendAmountRow(details, "Current amount", r["CurrentAmount"]);
             details.Append("<div class=\"receipt-total\"><span>Total amount</span><strong>&#8377;")
                 .Append(Convert.ToDecimal(r["TotalAmount"]).ToString("N2"))
                 .Append("</strong></div></section>")

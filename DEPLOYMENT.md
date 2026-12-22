@@ -16,6 +16,8 @@ This project uses one classic ASP.NET Web Forms application:
    and existing installations to add the Peth, Zone, Gale/Ota, receipt-reference,
    and import-history schema. Existing Peth rows with missing source IDs or names
    stop the migration for manual review rather than receiving placeholder data.
+   Run `database/receipt_settlement.sql` after the Peth/Gale/Ota migration to
+   create the receipt-settlement table and outstanding-balance index when absent.
    For an existing installation, run `database/ota_gale_parvana_configuration.sql`
    to add the configurable OTA/Gale Parvana fee (initial value: ₹10), and
    `database/pending_online_receipts.sql` to prepare online payment attempts
@@ -53,11 +55,14 @@ The configured `MandaiSystemDb` has already received the Peth/Gale/Ota schema
 migration and the three approved initial workbook imports. For any other
 database, follow the migration and Admin preview/confirmation steps above.
 
-For local development only, `Login:DevelopmentMode=true` enables sign-in
-without OTP for an active registered mobile when the request is local. The
-login page explains that no OTP is sent or displayed. Never enable this setting
-on a deployed or network-accessible site; production sign-in continues to use
-the normal OTP flow.
+For local development only, `Login:DevelopmentMode=true` displays a generated
+OTP for an active registered mobile when the request is local. The code is
+stored as a hash in `OtpRequests` and must be verified before sign-in; the
+existing expiry, attempt and rate-limit rules still apply. The local
+development path does not call the SMS gateway. Never enable this setting on a
+deployed or network-accessible site; production sign-in continues to use the
+normal OTP flow. Open the local site over HTTPS because the application marks
+authentication and session cookies as secure.
 
 ## POS terminals and responsive use
 
@@ -73,7 +78,8 @@ test the target thermal printer's paper width and scaling before rollout.
 For live OTP delivery, `Sms:Mode` is set to `Live`; provide fresh ACL app ID,
 user ID, password, sender ID, and approved DLT template ID in `Secrets.config`.
 OTP sends are limited to one per mobile number per minute, three per number per
-15 minutes, and ten per source IP per hour. OTPs are never displayed on screen.
+15 minutes, and ten per source IP per hour. Production OTPs are never displayed
+on screen.
 SMS delivery is queued so the login response does not wait on the provider.
 The approved DLT template must match the OTP SMS text, including its warning
 never to share the code. `LogOnly` disables OTP delivery. For Razorpay, provide

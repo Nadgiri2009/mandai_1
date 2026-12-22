@@ -48,7 +48,8 @@
             <asp:ListItem Text="Inactive" Value="Inactive" />
         </asp:DropDownList>
         <asp:Button runat="server" ID="btnSearchPeth" CssClass="button secondary" Text="Search" OnClick="btnSearchPeth_Click" />
-        <asp:GridView runat="server" ID="gvPeth" AllowPaging="true" PageSize="20" AutoGenerateColumns="false"
+        <asp:Label runat="server" ID="lblPethPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvPeth" AllowPaging="true" PageSize="10" AutoGenerateColumns="false"
             CssClass="table-wrap" OnPageIndexChanging="gvPeth_PageIndexChanging" OnRowCommand="gvPeth_RowCommand">
             <Columns>
                 <asp:BoundField DataField="ExternalPethId" HeaderText="ID" />
@@ -57,11 +58,23 @@
                 <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
                 <asp:TemplateField HeaderText="Actions">
                     <ItemTemplate>
-                        <asp:LinkButton runat="server" CommandName="EditPeth" CommandArgument='<%# Eval("PethId") %>' CssClass="icon-action" Text="Edit" />
-                        <asp:LinkButton runat="server" CommandName="TogglePeth" CommandArgument='<%# Eval("PethId") %>' CssClass="icon-action" Text='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate" : "Activate" %>' />
+                        <div class="actions">
+                            <asp:LinkButton runat="server" CommandName="EditPeth" CommandArgument='<%# Eval("PethId") %>'
+                                CssClass="icon-action" ToolTip="Edit Peth" aria-label="Edit Peth">
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                            </asp:LinkButton>
+                            <asp:LinkButton runat="server" CommandName="TogglePeth" CommandArgument='<%# Eval("PethId") %>'
+                                CssClass="icon-action" ToolTip='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate Peth" : "Activate Peth" %>'
+                                aria-label='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate Peth" : "Activate Peth" %>'
+                                OnClientClick='<%# Convert.ToBoolean(Eval("IsActive")) ? "return confirm(\"Deactivate this Peth?\");" : "" %>'>
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v5h-2zm0 7h2v2h-2z"/></svg>
+                            </asp:LinkButton>
+                        </div>
                     </ItemTemplate>
                 </asp:TemplateField>
             </Columns>
+            <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+            <EmptyDataTemplate>No Peth records match this search.</EmptyDataTemplate>
         </asp:GridView>
     </asp:Panel>
 
@@ -105,8 +118,14 @@
         <asp:HiddenField runat="server" ID="hfCustomerId" />
         <asp:Button runat="server" ID="btnSaveCustomer" CssClass="button" Text="Save Customer" OnClick="btnSaveCustomer_Click" />
         <asp:TextBox runat="server" ID="txtCustomerSearch" CssClass="input" Placeholder="Search PTN or Gala/Ota number" />
+        <asp:DropDownList runat="server" ID="ddlCustomerStatus" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlCustomerStatus_SelectedIndexChanged">
+            <asp:ListItem Text="All statuses" Value="All" />
+            <asp:ListItem Text="Active" Value="Active" />
+            <asp:ListItem Text="Inactive" Value="Inactive" />
+        </asp:DropDownList>
         <asp:Button runat="server" ID="btnSearchCustomer" CssClass="button secondary" Text="Search" OnClick="btnSearchCustomer_Click" />
-        <asp:GridView runat="server" ID="gvCustomers" AllowPaging="true" PageSize="20" AutoGenerateColumns="false"
+        <asp:Label runat="server" ID="lblCustomerPageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvCustomers" AllowPaging="true" PageSize="10" AutoGenerateColumns="false"
             CssClass="table-wrap" OnPageIndexChanging="gvCustomers_PageIndexChanging" OnRowCommand="gvCustomers_RowCommand">
             <Columns>
                 <asp:BoundField DataField="SourceType" HeaderText="Source" />
@@ -119,11 +138,23 @@
                 <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
                 <asp:TemplateField HeaderText="Actions">
                     <ItemTemplate>
-                        <asp:LinkButton runat="server" CommandName="EditCustomer" CommandArgument='<%# Eval("CustomerMasterId") %>' CssClass="icon-action" Text="Edit" />
-                        <asp:LinkButton runat="server" CommandName="ToggleCustomer" CommandArgument='<%# Eval("CustomerMasterId") %>' CssClass="icon-action" Text='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate" : "Activate" %>' />
+                        <div class="actions">
+                            <asp:LinkButton runat="server" CommandName="EditCustomer" CommandArgument='<%# Eval("CustomerMasterId") %>'
+                                CssClass="icon-action" ToolTip="Edit customer" aria-label="Edit customer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                            </asp:LinkButton>
+                            <asp:LinkButton runat="server" CommandName="ToggleCustomer" CommandArgument='<%# Eval("CustomerMasterId") %>'
+                                CssClass="icon-action" ToolTip='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate customer" : "Activate customer" %>'
+                                aria-label='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate customer" : "Activate customer" %>'
+                                OnClientClick='<%# Convert.ToBoolean(Eval("IsActive")) ? "return confirm(\"Deactivate this customer?\");" : "" %>'>
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v5h-2zm0 7h2v2h-2z"/></svg>
+                            </asp:LinkButton>
+                        </div>
                     </ItemTemplate>
                 </asp:TemplateField>
             </Columns>
+            <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+            <EmptyDataTemplate>No customer records match this search.</EmptyDataTemplate>
         </asp:GridView>
     </asp:Panel>
 
@@ -136,7 +167,13 @@
         </div>
         <asp:HiddenField runat="server" ID="hfZoneId" />
         <asp:Button runat="server" ID="btnSaveZone" CssClass="button" Text="Save Zone" OnClick="btnSaveZone_Click" />
-        <asp:GridView runat="server" ID="gvZones" AutoGenerateColumns="false" CssClass="table-wrap" OnRowCommand="gvZones_RowCommand">
+        <div class="toolbar">
+            <asp:TextBox runat="server" ID="txtZoneSearch" CssClass="input" Placeholder="Search zone code or name" />
+            <asp:Button runat="server" ID="btnSearchZone" CssClass="button secondary" Text="Search" OnClick="btnSearchZone_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblZonePageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvZones" AllowPaging="true" PageSize="10" AutoGenerateColumns="false"
+            CssClass="table-wrap" OnPageIndexChanging="gvZones_PageIndexChanging" OnRowCommand="gvZones_RowCommand">
             <Columns>
                 <asp:BoundField DataField="ZoneCode" HeaderText="Code" />
                 <asp:BoundField DataField="ZoneName" HeaderText="Zone" />
@@ -144,11 +181,23 @@
                 <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
                 <asp:TemplateField HeaderText="Actions">
                     <ItemTemplate>
-                        <asp:LinkButton runat="server" CommandName="EditZone" CommandArgument='<%# Eval("ZoneId") %>' CssClass="icon-action" Text="Edit" />
-                        <asp:LinkButton runat="server" CommandName="ToggleZone" CommandArgument='<%# Eval("ZoneId") %>' CssClass="icon-action" Text='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate" : "Activate" %>' />
+                        <div class="actions">
+                            <asp:LinkButton runat="server" CommandName="EditZone" CommandArgument='<%# Eval("ZoneId") %>'
+                                CssClass="icon-action" ToolTip="Edit zone" aria-label="Edit zone">
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                            </asp:LinkButton>
+                            <asp:LinkButton runat="server" CommandName="ToggleZone" CommandArgument='<%# Eval("ZoneId") %>'
+                                CssClass="icon-action" ToolTip='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate zone" : "Activate zone" %>'
+                                aria-label='<%# Convert.ToBoolean(Eval("IsActive")) ? "Deactivate zone" : "Activate zone" %>'
+                                OnClientClick='<%# Convert.ToBoolean(Eval("IsActive")) ? "return confirm(\"Deactivate this zone?\");" : "" %>'>
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v5h-2zm0 7h2v2h-2z"/></svg>
+                            </asp:LinkButton>
+                        </div>
                     </ItemTemplate>
                 </asp:TemplateField>
             </Columns>
+            <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
+            <EmptyDataTemplate>No zones are configured.</EmptyDataTemplate>
         </asp:GridView>
     </asp:Panel>
 </asp:Content>

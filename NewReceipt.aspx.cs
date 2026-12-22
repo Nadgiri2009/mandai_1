@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
@@ -28,6 +29,15 @@ namespace MandaiSystem
             public decimal SGSTAmount { get; set; }
             public decimal ParvanaFeeAmount { get; set; }
             public decimal TotalAmount { get; set; }
+            public decimal PreviousAmount { get; set; }
+            public decimal PreviousAmountPaid { get; set; }
+            public decimal PreviousOutstandingAmount { get; set; }
+            public decimal CurrentAmount { get; set; }
+            public int? CustomerId { get; set; }
+            public int? PropertyId { get; set; }
+            public string PTNNumber { get; set; }
+            public string GaleNumber { get; set; }
+            public string CustomerBusinessType { get; set; }
             public string ApplicantAddress { get; set; }
             public string BusinessType { get; set; }
             public DateTime? LicenseValidFrom { get; set; }
@@ -36,6 +46,13 @@ namespace MandaiSystem
             public string OrderResponseJson { get; set; }
             public int PethId { get; set; }
             public int? ZoneId { get; set; }
+        }
+
+        private sealed class FinancialSummary
+        {
+            public decimal PreviousAmount { get; set; }
+            public decimal PreviousAmountPaid { get; set; }
+            public decimal PreviousOutstandingAmount { get; set; }
         }
 
         [Serializable]
@@ -149,12 +166,22 @@ namespace MandaiSystem
                 new System.Web.UI.WebControls.ListItem("No Zone", ""));
         }
 
-        protected void ddlMarket_SelectedIndexChanged(object sender, EventArgs e) { SuggestAmount(); }
+        protected void ddlMarket_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            hfPropertyId.Value = "";
+            SuggestAmount();
+            if (!pnlFeri.Visible && !string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
+                LookupCustomerByPtn();
+            else
+                RefreshCustomerFinancialSummary();
+        }
         protected void ddlType_SelectedIndexChanged(object sender, EventArgs e)
         {
             pnlFeri.Visible = false;
             pnlProperty.Visible = true;
-            pnlCustomerLookup.Visible = false;
+            pnlCustomerIdentity.Visible = true;
+            pnlGaleNumber.Visible = true;
+            pnlCustomerBusinessType.Visible = true;
             ltPropertyLabel.Text = "OTA/Gale No.";
             if (string.IsNullOrEmpty(ddlType.SelectedValue)) { SuggestAmount(); return; }
             var typeName = Convert.ToString(Database.Scalar(
@@ -174,24 +201,27 @@ namespace MandaiSystem
             if (key == "ota")
             {
                 ltPropertyLabel.Text = "OTA No.";
-                ltCustomerLookupLabel.Text = "Ota Number (Gala_Ote_Number)";
-                pnlCustomerLookup.Visible = true;
             }
             if (key == "gale")
             {
                 ltPropertyLabel.Text = "GALE No. (enter the existing source value)";
-                ltCustomerLookupLabel.Text = "PTN Number";
-                pnlCustomerLookup.Visible = true;
             }
             if (pnlFeri.Visible)
-                pnlCustomerLookup.Visible = false;
+            {
+                pnlCustomerIdentity.Visible = false;
+                pnlGaleNumber.Visible = false;
+                pnlCustomerBusinessType.Visible = false;
+            }
             SuggestAmount();
+            if (!pnlFeri.Visible && !string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
+                LookupCustomerByPtn();
         }
 
         void SuggestAmount()
         {
             txtBaseAmount.Text = "";
             ltBreakdown.Text = "";
+            UpdateFinancialSummaryCurrentAmount(0m);
             if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue)) return;
             int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
@@ -242,6 +272,11 @@ namespace MandaiSystem
             decimal baseAmount;
             if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
                 baseAmount = 0m;
+            if (string.IsNullOrEmpty(ddlMarket.SelectedValue) || string.IsNullOrEmpty(ddlType.SelectedValue))
+            {
+                UpdateFinancialSummaryCurrentAmount(0m);
+                return;
+            }
             int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
@@ -251,6 +286,7 @@ namespace MandaiSystem
             {
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "Select an active receipt type.";
+                UpdateFinancialSummaryCurrentAmount(0m);
                 return;
             }
             var row = typeTable.Rows[0];
@@ -259,6 +295,7 @@ namespace MandaiSystem
             {
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "You are not authorized to create this receipt type.";
+                UpdateFinancialSummaryCurrentAmount(0m);
                 return;
             }
             decimal cgst, sgst, parvana;
@@ -298,7 +335,12 @@ namespace MandaiSystem
                         AND (EffectiveTo IS NULL OR EffectiveTo>=CAST(SYSUTCDATETIME() AS DATE))
                       ORDER BY MarketId DESC,EffectiveFrom DESC",
                     new SqlParameter("@MarketId", marketId)).Rows;
-                if (gst.Count == 0) { lblMessage.Text = "No active GST configuration found."; return; }
+                if (gst.Count == 0)
+                {
+                    lblMessage.Text = "No active GST configuration found.";
+                    UpdateFinancialSummaryCurrentAmount(0m);
+                    return;
+                }
                 cgstRate = Convert.ToDecimal(gst[0]["CGSTPercent"]);
                 sgstRate = Convert.ToDecimal(gst[0]["SGSTPercent"]);
                 cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
@@ -317,128 +359,563 @@ namespace MandaiSystem
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">=</span>" +
                 "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Total</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
                 calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana, cgst, sgst, parvana, total);
+            UpdateFinancialSummaryCurrentAmount(total);
         }
 
-        protected void btnCustomerLookup_Click(object sender, EventArgs e)
+        protected void txtCustomerPtn_TextChanged(object sender, EventArgs e)
         {
             Security.RequireLogin();
-            gvCustomerLookup.DataSource = null;
-            gvCustomerLookup.DataBind();
-            string search = (txtCustomerLookup.Text ?? "").Trim();
-            if (string.IsNullOrWhiteSpace(search))
-            {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "Enter the PTN or Ota identification number.";
-                return;
-            }
-
-            int typeId;
-            if (!int.TryParse(ddlType.SelectedValue, out typeId))
-            {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "Select Gale or Ota before searching the customer master.";
-                return;
-            }
-
-            string typeName = Convert.ToString(Database.Scalar(
-                "SELECT TypeName FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
-                new SqlParameter("@Id", typeId)));
-            if (!Security.CanAccessReceiptType(typeName))
-            {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "You are not authorized to use this receipt type.";
-                return;
-            }
-            string sourceType = (typeName ?? "").Trim();
-            string identifierColumn;
-            if (sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase))
-            {
-                sourceType = "Ota";
-                identifierColumn = "GaleOtaNumber";
-            }
-            else if (sourceType.Equals("Gale", StringComparison.OrdinalIgnoreCase))
-            {
-                sourceType = "Gale";
-                identifierColumn = "PTNNumber";
-            }
-            else
-            {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "Customer lookup is available for Gale and Ota receipts only.";
-                return;
-            }
-
-            var matches = Database.Table(
-                @"SELECT TOP 20 CustomerMasterId,SourceType,PTNNumber,GaleOtaNumber,
-                         FirstNameMr,MiddleNameMr,LastNameMr,BusinessType
-                  FROM dbo.GaleOtaCustomerMaster
-                  WHERE IsActive=1 AND SourceType=@SourceType AND " + identifierColumn + @"=@Identifier
-                  ORDER BY CustomerMasterId",
-                new SqlParameter("@SourceType", sourceType),
-                new SqlParameter("@Identifier", search));
-            gvCustomerLookup.DataSource = matches;
-            gvCustomerLookup.DataBind();
-            lblCustomerLookupMessage.CssClass = matches.Rows.Count > 0 ? "success" : "muted";
-            lblCustomerLookupMessage.Text = matches.Rows.Count > 0
-                ? matches.Rows.Count + " customer record(s) found."
-                : "No active customer record matched that identifier.";
+            LookupCustomerByPtn();
         }
 
-        protected void gvCustomerLookup_RowCommand(object sender, System.Web.UI.WebControls.GridViewCommandEventArgs e)
+        void LookupCustomerByPtn()
         {
-            if (e.CommandName != "UseCustomer") return;
-            Security.RequireLogin();
-            int customerId;
-            int typeId;
-            if (!int.TryParse(Convert.ToString(e.CommandArgument), out customerId) ||
-                !int.TryParse(ddlType.SelectedValue, out typeId))
-            {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "Select a valid customer record.";
+            string ptnNumber = (txtCustomerPtn.Text ?? "").Trim();
+            txtCustomerPtn.Text = ptnNumber;
+            lblMessage.Text = "";
+            ClearCustomerLookupDetails();
+            if (string.IsNullOrWhiteSpace(ptnNumber))
                 return;
-            }
-            string typeName = Convert.ToString(Database.Scalar(
-                "SELECT TypeName FROM dbo.ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
-                new SqlParameter("@Id", typeId)));
-            string sourceType = (typeName ?? "").Trim();
-            if (sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase))
-                sourceType = "Ota";
-            else if (sourceType.Equals("Gale", StringComparison.OrdinalIgnoreCase))
-                sourceType = "Gale";
-            else
+
+            DataTable matches = SearchCustomers(ptnNumber, "PTN");
+            DataRow customer = SelectCustomerLookupResult(matches);
+            if (customer == null)
             {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "Customer lookup is available for Gale and Ota receipts only.";
+                lblMessage.CssClass = "error";
+                lblMessage.Text = matches.Rows.Count == 0
+                    ? "No active customer record was found for this PTN Number."
+                    : "This PTN Number has multiple customer or property mappings. Verify the Market, Receipt Type, and existing property number.";
                 return;
             }
 
-            var rows = Database.Table(
-                @"SELECT CustomerMasterId,SourceType,PTNNumber,GaleOtaNumber,
-                         FirstNameMr,MiddleNameMr,LastNameMr
-                  FROM dbo.GaleOtaCustomerMaster
-                  WHERE CustomerMasterId=@Id AND SourceType=@SourceType AND IsActive=1",
-                new SqlParameter("@Id", customerId),
-                new SqlParameter("@SourceType", sourceType));
-            if (rows.Rows.Count != 1)
-            {
-                lblCustomerLookupMessage.CssClass = "error";
-                lblCustomerLookupMessage.Text = "The selected customer record is no longer active.";
-                return;
-            }
+            string mobile = DbText(customer["MobileNumber"]);
+            int? customerId = DbInt(customer["CustomerId"]);
+            int? propertyId = DbInt(customer["PropertyId"]);
+            if (customerId.HasValue && string.IsNullOrWhiteSpace(mobile))
+                customerId = null;
 
-            DataRow customer = rows.Rows[0];
+            txtCustomerPtn.Text = DbText(customer["PTNNumber"]) ?? "";
+            txtGaleNumber.Text = DbText(customer["GaleNumber"]) ?? "";
+            string propertyNumber = DbText(customer["PropertyNumber"]);
+            if (string.IsNullOrWhiteSpace(propertyNumber))
+            {
+                string source = Convert.ToString(customer["SourceType"]);
+                propertyNumber = source == "Ota"
+                    ? DbText(customer["OtaNumber"])
+                    : DbText(customer["GaleNumber"]);
+            }
             var names = new System.Collections.Generic.List<string>();
             foreach (string column in new[] { "FirstNameMr", "MiddleNameMr", "LastNameMr" })
             {
-                string value = Convert.ToString(customer[column]).Trim();
+                string value = DbText(customer[column]);
                 if (!string.IsNullOrWhiteSpace(value)) names.Add(value);
             }
             txtCustomer.Text = string.Join(" ", names);
-            if (sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(Convert.ToString(customer["GaleOtaNumber"])))
-                txtProperty.Text = Convert.ToString(customer["GaleOtaNumber"]);
-            lblCustomerLookupMessage.CssClass = "success";
-            lblCustomerLookupMessage.Text = "Customer name selected. Enter the mobile number manually.";
+            txtMobile.Text = mobile ?? "";
+            txtProperty.Text = propertyNumber ?? "";
+            txtCustomerBusinessType.Text = DbText(customer["BusinessType"]) ?? "";
+            hfCustomerId.Value = customerId.HasValue ? customerId.Value.ToString(CultureInfo.InvariantCulture) : "";
+            hfPropertyId.Value = propertyId.HasValue
+                ? propertyId.Value.ToString(CultureInfo.InvariantCulture)
+                : "";
+            int? mappedCustomerId = DbInt(customer["CustomerId"]);
+            if (mappedCustomerId.HasValue && propertyId.HasValue)
+            {
+                LoadFinancialSummary(mappedCustomerId.Value, propertyId.Value);
+                if (!customerId.HasValue)
+                    hfCustomerId.Value = "";
+            }
+            else
+            {
+                hfPreviousOutstanding.Value = "0";
+                SetFinancialSummary(new FinancialSummary(), CurrentAmountFromDisplay());
+            }
+            int selectedMarketId;
+            if (int.TryParse(ddlMarket.SelectedValue, out selectedMarketId))
+                UpdateBreakdownPreview();
+
+            var missingDetails = new List<string>();
+            if (string.IsNullOrWhiteSpace(txtCustomer.Text))
+                missingDetails.Add("Marathi name is not recorded; enter the name manually.");
+            if (string.IsNullOrWhiteSpace(txtMobile.Text))
+                missingDetails.Add("Mobile number is not mapped; enter it manually.");
+            if (!pnlFeri.Visible && !string.IsNullOrWhiteSpace(ddlType.SelectedValue) &&
+                string.IsNullOrWhiteSpace(txtProperty.Text))
+                missingDetails.Add("No property number is mapped; enter the existing number.");
+            lblMessage.CssClass = "success";
+            lblMessage.Text = missingDetails.Count == 0
+                ? "Customer details loaded."
+                : "Customer record found. " + string.Join(" ", missingDetails);
+        }
+
+        void ClearCustomerLookupDetails()
+        {
+            txtGaleNumber.Text = "";
+            txtProperty.Text = "";
+            txtMobile.Text = "";
+            txtCustomer.Text = "";
+            txtCustomerBusinessType.Text = "";
+            hfCustomerId.Value = "";
+            hfPropertyId.Value = "";
+            hfPreviousOutstanding.Value = "0";
+            SetFinancialSummary(new FinancialSummary(), CurrentAmountFromDisplay());
+        }
+
+        DataRow SelectCustomerLookupResult(DataTable matches)
+        {
+            if (matches.Rows.Count == 0)
+                return null;
+
+            var candidates = new List<DataRow>();
+            foreach (DataRow row in matches.Rows)
+                candidates.Add(row);
+
+            string typeName = ddlType.SelectedItem == null
+                ? ""
+                : ddlType.SelectedItem.Text.Trim().ToLowerInvariant();
+            string sourceType = typeName == "ota" ? "Ota" : typeName == "gale" ? "Gale" : "";
+            string numberColumn = sourceType == "Ota" ? "OtaNumber" :
+                sourceType == "Gale" ? "GaleNumber" : "";
+            if (!string.IsNullOrEmpty(numberColumn))
+            {
+                var mappedCandidates = new List<DataRow>();
+                foreach (DataRow row in candidates)
+                    if (!string.IsNullOrWhiteSpace(DbText(row[numberColumn])))
+                        mappedCandidates.Add(row);
+                if (mappedCandidates.Count > 0)
+                    candidates = mappedCandidates;
+                else
+                {
+                    var sourceCandidates = new List<DataRow>();
+                    foreach (DataRow row in candidates)
+                        if (string.Equals(DbText(row["SourceType"]), sourceType,
+                            StringComparison.OrdinalIgnoreCase))
+                            sourceCandidates.Add(row);
+                    if (sourceCandidates.Count > 0)
+                        candidates = sourceCandidates;
+                }
+            }
+
+            var customerIds = new HashSet<string>(StringComparer.Ordinal);
+            var propertyIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DataRow row in candidates)
+            {
+                int? customerId = DbInt(row["CustomerId"]);
+                int? propertyId = DbInt(row["PropertyId"]);
+                if (customerId.HasValue)
+                    customerIds.Add(customerId.Value.ToString(CultureInfo.InvariantCulture));
+                if (propertyId.HasValue)
+                    propertyIds.Add(propertyId.Value.ToString(CultureInfo.InvariantCulture));
+            }
+            if (customerIds.Count > 1 || propertyIds.Count > 1)
+                return null;
+
+            DataRow best = null;
+            int bestScore = -1;
+            foreach (DataRow row in candidates)
+            {
+                int score = 0;
+                if (DbInt(row["CustomerId"]).HasValue) score += 4;
+                if (DbInt(row["PropertyId"]).HasValue) score += 8;
+                if (DbInt(row["CustomerMasterId"]) == 0) score += 2;
+                if (!string.IsNullOrWhiteSpace(DbText(row["MobileNumber"]))) score++;
+                if (!string.IsNullOrWhiteSpace(DbText(row["BusinessType"]))) score++;
+                if (!string.IsNullOrWhiteSpace(DbText(row["FirstNameMr"])) ||
+                    !string.IsNullOrWhiteSpace(DbText(row["MiddleNameMr"])) ||
+                    !string.IsNullOrWhiteSpace(DbText(row["LastNameMr"]))) score++;
+                if (!string.IsNullOrEmpty(numberColumn) &&
+                    !string.IsNullOrWhiteSpace(DbText(row[numberColumn]))) score += 2;
+                if (score > bestScore)
+                {
+                    best = row;
+                    bestScore = score;
+                }
+            }
+            return best;
+        }
+
+        DataTable SearchCustomers(string search, string searchType)
+        {
+            object marketId = DBNull.Value;
+            int parsedMarketId;
+            if (int.TryParse(ddlMarket.SelectedValue, out parsedMarketId))
+                marketId = parsedMarketId;
+            string like = "%" + search + "%";
+            var results = Database.Table(
+                @"SELECT TOP 20 gm.CustomerMasterId,
+                         COALESCE(mi.CustomerId,pd.CustomerId) AS CustomerId,pd.PropertyId,
+                         gm.SourceType,gm.PTNNumber,
+                         gale.IdentificationNumber AS GaleNumber,
+                         COALESCE(NULLIF(gm.GaleOtaNumber,N''),ota.IdentificationNumber) AS OtaNumber,
+                         gm.FirstNameMr,gm.MiddleNameMr,gm.LastNameMr,gm.BusinessType,
+                         c.MobileNumber,c.FullName,
+                         COALESCE(pd.OtaGaleNo,
+                             CASE WHEN gm.SourceType='Ota' THEN gm.GaleOtaNumber ELSE gale.IdentificationNumber END) AS PropertyNumber
+                  FROM dbo.GaleOtaCustomerMaster gm
+                  LEFT JOIN dbo.MandaiCustomerIdentity mi
+                    ON mi.PtnNumber=gm.PTNNumber AND mi.IsActive=1
+                  OUTER APPLY (
+                    SELECT TOP 1 IdentificationNumber
+                    FROM dbo.GaleOtaRecords
+                    WHERE IdentityId=mi.IdentityId AND RecordKind='Gale' AND IsActive=1
+                    ORDER BY GaleOtaRecordId DESC
+                  ) gale
+                  OUTER APPLY (
+                    SELECT TOP 1 IdentificationNumber
+                    FROM dbo.GaleOtaRecords
+                    WHERE IdentityId=mi.IdentityId AND RecordKind='Ota' AND IsActive=1
+                    ORDER BY GaleOtaRecordId DESC
+                  ) ota
+                  LEFT JOIN dbo.PropertyDetails pd
+                    ON @MarketId IS NOT NULL AND pd.MarketId=@MarketId
+                   AND ((gm.SourceType='Ota' AND pd.OtaGaleNo=COALESCE(NULLIF(gm.GaleOtaNumber,N''),ota.IdentificationNumber))
+                        OR (mi.CustomerId IS NOT NULL AND pd.CustomerId=mi.CustomerId))
+                  LEFT JOIN dbo.Customers c ON c.CustomerId=COALESCE(mi.CustomerId,pd.CustomerId)
+                  WHERE gm.IsActive=1 AND
+                    ((@SearchType='PTN' AND gm.PTNNumber=@Search)
+                     OR (@SearchType='Gale' AND gm.SourceType='Gale'
+                         AND COALESCE(NULLIF(gm.GaleOtaNumber,N''),gale.IdentificationNumber)=@Search)
+                     OR (@SearchType='Ota' AND gm.SourceType='Ota'
+                         AND COALESCE(NULLIF(gm.GaleOtaNumber,N''),ota.IdentificationNumber)=@Search)
+                     OR (@SearchType='Mobile' AND c.MobileNumber=@Search)
+                     OR (@SearchType='Name' AND
+                         (gm.FirstNameMr LIKE @Like OR gm.MiddleNameMr LIKE @Like OR gm.LastNameMr LIKE @Like
+                          OR c.FullName LIKE @Like)))
+                  ORDER BY gm.CustomerMasterId",
+                CustomerSearchParameters(search, like, searchType, marketId));
+
+            if (searchType == "PTN" || searchType == "Gale" || searchType == "Ota")
+            {
+                results.Merge(Database.Table(
+                    @"SELECT TOP 20 CAST(0 AS INT) AS CustomerMasterId,
+                             COALESCE(i.CustomerId,pd.CustomerId) AS CustomerId,pd.PropertyId,
+                             CASE WHEN gale.IdentificationNumber IS NOT NULL THEN 'Gale'
+                                  WHEN ota.IdentificationNumber IS NOT NULL THEN 'Ota' ELSE '' END AS SourceType,
+                             i.PtnNumber AS PTNNumber,gale.IdentificationNumber AS GaleNumber,
+                             ota.IdentificationNumber AS OtaNumber,
+                             i.FirstNameMarathi AS FirstNameMr,i.MiddleNameMarathi AS MiddleNameMr,
+                             i.LastNameMarathi AS LastNameMr,i.BusinessType,c.MobileNumber,c.FullName,
+                             COALESCE(pd.OtaGaleNo,ota.IdentificationNumber,gale.IdentificationNumber) AS PropertyNumber
+                      FROM dbo.MandaiCustomerIdentity i
+                      LEFT JOIN dbo.Customers c ON c.CustomerId=i.CustomerId
+                      OUTER APPLY (
+                        SELECT TOP 1 IdentificationNumber
+                        FROM dbo.GaleOtaRecords
+                        WHERE IdentityId=i.IdentityId AND RecordKind='Gale' AND IsActive=1
+                        ORDER BY GaleOtaRecordId DESC
+                      ) gale
+                      OUTER APPLY (
+                        SELECT TOP 1 IdentificationNumber
+                        FROM dbo.GaleOtaRecords
+                        WHERE IdentityId=i.IdentityId AND RecordKind='Ota' AND IsActive=1
+                        ORDER BY GaleOtaRecordId DESC
+                      ) ota
+                      LEFT JOIN dbo.PropertyDetails pd
+                        ON @MarketId IS NOT NULL AND pd.MarketId=@MarketId
+                       AND ((i.CustomerId IS NOT NULL AND pd.CustomerId=i.CustomerId)
+                            OR pd.OtaGaleNo=ota.IdentificationNumber
+                            OR pd.OtaGaleNo=gale.IdentificationNumber)
+                      WHERE i.IsActive=1 AND
+                        ((@SearchType='PTN' AND i.PtnNumber=@Search)
+                         OR (@SearchType='Gale' AND gale.IdentificationNumber=@Search)
+                         OR (@SearchType='Ota' AND ota.IdentificationNumber=@Search))
+                      ORDER BY i.IdentityId",
+                    CustomerSearchParameters(search, like, searchType, marketId)), true, MissingSchemaAction.Add);
+            }
+
+            if (searchType == "Mobile" || searchType == "Name")
+            {
+                results.Merge(Database.Table(
+                    @"SELECT TOP 20 CAST(0 AS INT) AS CustomerMasterId,c.CustomerId,pd.PropertyId,
+                             CASE WHEN gale.IdentificationNumber IS NOT NULL THEN 'Gale'
+                                  WHEN ota.IdentificationNumber IS NOT NULL THEN 'Ota' ELSE '' END AS SourceType,
+                             i.PtnNumber AS PTNNumber,gale.IdentificationNumber AS GaleNumber,
+                             ota.IdentificationNumber AS OtaNumber,
+                             i.FirstNameMarathi AS FirstNameMr,i.MiddleNameMarathi AS MiddleNameMr,
+                             i.LastNameMarathi AS LastNameMr,i.BusinessType,c.MobileNumber,c.FullName,pd.OtaGaleNo AS PropertyNumber
+                      FROM dbo.Customers c
+                      LEFT JOIN dbo.MandaiCustomerIdentity i ON i.CustomerId=c.CustomerId AND i.IsActive=1
+                      LEFT JOIN dbo.PropertyDetails pd
+                        ON @MarketId IS NOT NULL AND pd.CustomerId=c.CustomerId AND pd.MarketId=@MarketId
+                      OUTER APPLY (
+                        SELECT TOP 1 IdentificationNumber
+                        FROM dbo.GaleOtaRecords
+                        WHERE IdentityId=i.IdentityId AND RecordKind='Gale' AND IsActive=1
+                        ORDER BY GaleOtaRecordId DESC
+                      ) gale
+                      OUTER APPLY (
+                        SELECT TOP 1 IdentificationNumber
+                        FROM dbo.GaleOtaRecords
+                        WHERE IdentityId=i.IdentityId AND RecordKind='Ota' AND IsActive=1
+                        ORDER BY GaleOtaRecordId DESC
+                      ) ota
+                      WHERE (@SearchType='Mobile' AND c.MobileNumber=@Search)
+                         OR (@SearchType='Name' AND c.FullName LIKE @Like)
+                      ORDER BY c.CustomerId,pd.PropertyId",
+                    CustomerSearchParameters(search, like, searchType, marketId)), true, MissingSchemaAction.Add);
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = results.Rows.Count - 1; i >= 0; i--)
+            {
+                DataRow row = results.Rows[i];
+                string key = string.Join("|", new[]
+                {
+                    Convert.ToString(row["CustomerId"]),
+                    Convert.ToString(row["PropertyId"]),
+                    Convert.ToString(row["SourceType"]),
+                    Convert.ToString(row["PTNNumber"]),
+                    Convert.ToString(row["GaleNumber"]),
+                    Convert.ToString(row["OtaNumber"]),
+                    Convert.ToString(row["CustomerMasterId"])
+                });
+                if (!seen.Add(key))
+                    results.Rows.RemoveAt(i);
+            }
+            return results;
+        }
+
+        static SqlParameter[] CustomerSearchParameters(string search, string like,
+            string searchType, object marketId)
+        {
+            return new[]
+            {
+                new SqlParameter("@Search", SqlDbType.NVarChar, 150) { Value = search },
+                new SqlParameter("@Like", SqlDbType.NVarChar, 302) { Value = like },
+                new SqlParameter("@SearchType", SqlDbType.VarChar, 10) { Value = searchType },
+                new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId }
+            };
+        }
+
+        void LoadFinancialSummary(int customerId, int propertyId)
+        {
+            var summary = ReadFinancialSummary(customerId, propertyId);
+            SetFinancialSummary(summary, CurrentAmountFromDisplay());
+            hfCustomerId.Value = customerId.ToString(CultureInfo.InvariantCulture);
+            hfPropertyId.Value = propertyId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        void RefreshCustomerFinancialSummary()
+        {
+            int marketId;
+            if (!int.TryParse(ddlMarket.SelectedValue, out marketId) ||
+                string.IsNullOrWhiteSpace(txtMobile.Text) ||
+                string.IsNullOrWhiteSpace(txtProperty.Text))
+            {
+                hfPropertyId.Value = "";
+                SetFinancialSummary(new FinancialSummary(), CurrentAmountFromDisplay());
+                return;
+            }
+            int? customerId;
+            int? propertyId;
+            string error;
+            if (TryResolveExistingTarget(marketId, txtMobile.Text.Trim(),
+                txtProperty.Text.Trim(), false, out customerId, out propertyId, out error) &&
+                customerId.HasValue && propertyId.HasValue)
+            {
+                LoadFinancialSummary(customerId.Value, propertyId.Value);
+            }
+            else
+            {
+                hfPropertyId.Value = "";
+                SetFinancialSummary(new FinancialSummary(), CurrentAmountFromDisplay());
+            }
+        }
+
+        FinancialSummary ReadFinancialSummary(int customerId, int propertyId)
+        {
+            var row = Database.Table(FinancialSummarySql,
+                new SqlParameter("@CustomerId", customerId),
+                new SqlParameter("@PropertyId", propertyId)).Rows[0];
+            return ReadFinancialSummary(row);
+        }
+
+        static FinancialSummary ReadFinancialSummary(SqlConnection connection,
+            SqlTransaction transaction, int customerId, int propertyId)
+        {
+            using (var command = new SqlCommand(FinancialSummarySql, connection, transaction))
+            {
+                command.Parameters.Add("@CustomerId", SqlDbType.Int).Value = customerId;
+                command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
+                using (var reader = command.ExecuteReader(CommandBehavior.SingleRow))
+                {
+                    if (!reader.Read())
+                        return new FinancialSummary();
+                    return new FinancialSummary
+                    {
+                        PreviousAmount = reader.GetDecimal(0),
+                        PreviousAmountPaid = reader.GetDecimal(1),
+                        PreviousOutstandingAmount = reader.GetDecimal(2)
+                    };
+                }
+            }
+        }
+
+        static readonly string FinancialSummarySql =
+            @";WITH PriorReceipts AS
+              (
+                  SELECT r.ReceiptId,r.TotalAmount,r.PaymentMode,r.Status,s.CurrentAmount,s.AmountReceived,
+                         transactionPayments.Amount AS TransactionPaymentAmount,
+                         gatewayPayments.Amount AS GatewayPaymentAmount
+                  FROM dbo.Receipts r
+                  LEFT JOIN dbo.ReceiptSettlement s ON s.ReceiptId=r.ReceiptId
+                  OUTER APPLY
+                  (
+                      SELECT SUM(CASE WHEN pt.Status='Reversal' THEN -pt.Amount ELSE pt.Amount END) AS Amount
+                      FROM dbo.PaymentTransactions pt
+                      WHERE pt.ReceiptId=r.ReceiptId AND pt.Status IN ('Success','Reversal')
+                  ) transactionPayments
+                  OUTER APPLY
+                  (
+                      SELECT SUM(p.Amount) AS Amount
+                      FROM dbo.Payments p
+                      WHERE p.ReceiptId=r.ReceiptId AND p.Status='Success'
+                  ) gatewayPayments
+                  WHERE r.CustomerId=@CustomerId AND r.PropertyId=@PropertyId
+                    AND r.Status='Paid' AND r.IsDeleted=0 AND r.DeletedAt IS NULL
+              )
+              SELECT COALESCE(SUM(CASE WHEN CurrentAmount IS NULL THEN TotalAmount ELSE CurrentAmount END),0) AS PreviousAmount,
+                     COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
+                                       WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
+                                       WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
+                                       WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0) AS PreviousAmountPaid,
+                     CASE WHEN
+                         COALESCE(SUM(CASE WHEN CurrentAmount IS NULL THEN TotalAmount ELSE CurrentAmount END),0)
+                         >
+                         COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
+                                           WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
+                                           WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
+                                           WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0)
+                     THEN
+                         COALESCE(SUM(CASE WHEN CurrentAmount IS NULL THEN TotalAmount ELSE CurrentAmount END),0)
+                         -
+                         COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
+                                           WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
+                                           WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
+                                           WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0)
+                     ELSE 0 END AS PreviousOutstandingAmount
+              FROM PriorReceipts";
+
+        static FinancialSummary ReadFinancialSummary(DataRow row)
+        {
+            return new FinancialSummary
+            {
+                PreviousAmount = Convert.ToDecimal(row["PreviousAmount"]),
+                PreviousAmountPaid = Convert.ToDecimal(row["PreviousAmountPaid"]),
+                PreviousOutstandingAmount = Convert.ToDecimal(row["PreviousOutstandingAmount"])
+            };
+        }
+
+        void SetFinancialSummary(FinancialSummary summary, decimal currentAmount)
+        {
+            ltPreviousAmount.Text = summary.PreviousAmount.ToString("N2", CultureInfo.CurrentCulture);
+            ltPreviousAmountPaid.Text = summary.PreviousAmountPaid.ToString("N2", CultureInfo.CurrentCulture);
+            ltPreviousOutstanding.Text = summary.PreviousOutstandingAmount.ToString("N2", CultureInfo.CurrentCulture);
+            hfPreviousOutstanding.Value = summary.PreviousOutstandingAmount.ToString("0.00", CultureInfo.InvariantCulture);
+            UpdateFinancialSummaryCurrentAmount(currentAmount);
+        }
+
+        void UpdateFinancialSummaryCurrentAmount(decimal currentAmount)
+        {
+            decimal previousOutstanding;
+            if (!decimal.TryParse(hfPreviousOutstanding.Value, NumberStyles.Number,
+                CultureInfo.InvariantCulture, out previousOutstanding))
+                previousOutstanding = 0m;
+            ltCurrentAmount.Text = currentAmount.ToString("N2", CultureInfo.CurrentCulture);
+            ltTotalPayable.Text = (previousOutstanding + currentAmount).ToString("N2", CultureInfo.CurrentCulture);
+        }
+
+        decimal CurrentAmountFromDisplay()
+        {
+            decimal amount;
+            return decimal.TryParse(ltCurrentAmount.Text, NumberStyles.Number,
+                CultureInfo.CurrentCulture, out amount) ? amount : 0m;
+        }
+
+        bool TryResolveExistingTarget(int marketId, string mobile, string propertyNumber,
+            bool isPheriParvana, out int? customerId, out int? propertyId, out string error)
+        {
+            customerId = null;
+            propertyId = null;
+            error = null;
+            if (isPheriParvana)
+                return true;
+
+            int selectedCustomerId;
+            if (int.TryParse(hfCustomerId.Value, out selectedCustomerId))
+            {
+                var selectedCustomer = Database.Table(
+                    "SELECT CustomerId FROM dbo.Customers WHERE CustomerId=@CustomerId AND MobileNumber=@Mobile",
+                    new SqlParameter("@CustomerId", selectedCustomerId),
+                    new SqlParameter("@Mobile", mobile));
+                if (selectedCustomer.Rows.Count != 1)
+                {
+                    error = "The selected customer no longer matches this mobile number. Search and select the customer again.";
+                    return false;
+                }
+                customerId = selectedCustomerId;
+            }
+            else
+            {
+                var customers = Database.Table(
+                    "SELECT TOP 2 CustomerId FROM dbo.Customers WHERE MobileNumber=@Mobile ORDER BY CustomerId",
+                    new SqlParameter("@Mobile", mobile));
+                if (customers.Rows.Count > 1)
+                {
+                    error = "Several customers share this mobile number. Search by mobile and select the correct customer.";
+                    return false;
+                }
+                if (customers.Rows.Count == 1)
+                    customerId = Convert.ToInt32(customers.Rows[0]["CustomerId"]);
+            }
+
+            int selectedPropertyId;
+            if (int.TryParse(hfPropertyId.Value, out selectedPropertyId))
+            {
+                var selectedProperty = Database.Table(
+                    @"SELECT PropertyId FROM dbo.PropertyDetails
+                      WHERE PropertyId=@PropertyId AND MarketId=@MarketId AND OtaGaleNo=@Property",
+                    new SqlParameter("@PropertyId", selectedPropertyId),
+                    new SqlParameter("@MarketId", marketId),
+                    new SqlParameter("@Property", propertyNumber));
+                if (selectedProperty.Rows.Count != 1)
+                {
+                    error = "The selected property no longer matches this market and identification number. Search again.";
+                    return false;
+                }
+                propertyId = selectedPropertyId;
+            }
+            else
+            {
+                var properties = Database.Table(
+                    @"SELECT TOP 2 PropertyId FROM dbo.PropertyDetails
+                      WHERE MarketId=@MarketId AND OtaGaleNo=@Property
+                      ORDER BY PropertyId",
+                    new SqlParameter("@MarketId", marketId),
+                    new SqlParameter("@Property", propertyNumber));
+                if (properties.Rows.Count > 1)
+                {
+                    error = "Several properties share this identification number. Search by customer name or mobile and select the correct property.";
+                    return false;
+                }
+                if (properties.Rows.Count == 1)
+                    propertyId = Convert.ToInt32(properties.Rows[0]["PropertyId"]);
+            }
+            return true;
+        }
+
+        static string DbText(object value)
+        {
+            return value == null || value == DBNull.Value
+                ? null
+                : Convert.ToString(value).Trim();
+        }
+
+        static int? DbInt(object value)
+        {
+            return value == null || value == DBNull.Value
+                ? (int?)null
+                : Convert.ToInt32(value);
         }
 
         protected void btnCreate_Click(object sender, EventArgs e)
@@ -566,7 +1043,23 @@ namespace MandaiSystem
                 sgst = Math.Round(baseAmount * Convert.ToDecimal(gstRows[0]["SGSTPercent"]) / 100m, 2);
                 parvana = Convert.ToDecimal(gstRows[0]["ParvanaFeeAmount"]);
             }
-            decimal total = baseAmount + cgst + sgst + parvana;
+            decimal currentAmount = baseAmount + cgst + sgst + parvana;
+            int? existingCustomerId;
+            int? existingPropertyId;
+            string targetError;
+            if (!TryResolveExistingTarget(marketId, digits, txtProperty.Text.Trim(),
+                isPheriParvana, out existingCustomerId, out existingPropertyId, out targetError))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = targetError;
+                return;
+            }
+            FinancialSummary previousSummary = existingCustomerId.HasValue && existingPropertyId.HasValue
+                ? ReadFinancialSummary(existingCustomerId.Value, existingPropertyId.Value)
+                : new FinancialSummary();
+            SetFinancialSummary(previousSummary, currentAmount);
+            decimal previousOutstandingAmount = previousSummary.PreviousOutstandingAmount;
+            decimal total = currentAmount + previousOutstandingAmount;
             string paymentMode = ddlPaymentMode.SelectedValue;
             var verifiedPayment = Session["VerifiedRazorpayPayment"] as VerifiedRazorpayPayment;
             bool isVerifiedOnlinePayment = paymentMode == "Razorpay" &&
@@ -592,6 +1085,15 @@ namespace MandaiSystem
                     SGSTAmount = sgst,
                     ParvanaFeeAmount = parvana,
                     TotalAmount = total,
+                    PreviousAmount = previousSummary.PreviousAmount,
+                    PreviousAmountPaid = previousSummary.PreviousAmountPaid,
+                    PreviousOutstandingAmount = previousOutstandingAmount,
+                    CurrentAmount = currentAmount,
+                    CustomerId = existingCustomerId,
+                    PropertyId = existingPropertyId,
+                    PTNNumber = txtCustomerPtn.Text.Trim(),
+                    GaleNumber = txtGaleNumber.Text.Trim(),
+                    CustomerBusinessType = txtCustomerBusinessType.Text.Trim(),
                     ApplicantAddress = txtAddress.Text.Trim(),
                     BusinessType = txtBusinessType.Text.Trim(),
                     LicenseValidFrom = isPheriParvana ? (DateTime?)pheriValidFrom : null,
@@ -626,7 +1128,18 @@ namespace MandaiSystem
                 cgst = saved.CGSTAmount;
                 sgst = saved.SGSTAmount;
                 parvana = saved.ParvanaFeeAmount;
+                currentAmount = saved.CurrentAmount;
+                previousSummary = new FinancialSummary
+                {
+                    PreviousAmount = saved.PreviousAmount,
+                    PreviousAmountPaid = saved.PreviousAmountPaid,
+                    PreviousOutstandingAmount = saved.PreviousOutstandingAmount
+                };
+                previousOutstandingAmount = saved.PreviousOutstandingAmount;
+                existingCustomerId = saved.CustomerId;
+                existingPropertyId = saved.PropertyId;
                 total = saved.TotalAmount;
+                SetFinancialSummary(previousSummary, currentAmount);
             }
 
             using (var connection = Database.OpenConnection())
@@ -668,22 +1181,68 @@ namespace MandaiSystem
                     }
 
                     int customerId;
-                    using (var find = new SqlCommand("SELECT CustomerId FROM Customers WHERE MobileNumber=@Mobile", connection, transaction))
+                    if (existingCustomerId.HasValue)
                     {
-                        find.Parameters.AddWithValue("@Mobile", digits);
-                        object found = find.ExecuteScalar();
-                        if (found != null)
+                        using (var find = new SqlCommand(
+                            "SELECT CustomerId FROM Customers WHERE CustomerId=@CustomerId AND MobileNumber=@Mobile",
+                            connection, transaction))
                         {
+                            find.Parameters.Add("@CustomerId", SqlDbType.Int).Value = existingCustomerId.Value;
+                            find.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = digits;
+                            object found = find.ExecuteScalar();
+                            if (found == null)
+                                throw new InvalidOperationException("The selected customer no longer matches this mobile number.");
                             customerId = Convert.ToInt32(found);
-                            using (var update = new SqlCommand("UPDATE Customers SET FullName=@Name,Email=COALESCE(Email,Email) WHERE CustomerId=@Id", connection, transaction))
-                            { update.Parameters.AddWithValue("@Name", txtCustomer.Text.Trim()); update.Parameters.AddWithValue("@Id", customerId); update.ExecuteNonQuery(); }
+                        }
+                        using (var update = new SqlCommand(
+                            "UPDATE Customers SET FullName=@Name WHERE CustomerId=@Id",
+                            connection, transaction))
+                        {
+                            update.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = txtCustomer.Text.Trim();
+                            update.Parameters.Add("@Id", SqlDbType.Int).Value = customerId;
+                            update.ExecuteNonQuery();
+                        }
+                    }
+                    else
+                    {
+                        using (var find = new SqlCommand(
+                            "SELECT TOP 2 CustomerId FROM Customers WITH (UPDLOCK,HOLDLOCK) WHERE MobileNumber=@Mobile ORDER BY CustomerId",
+                            connection, transaction))
+                        {
+                            find.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = digits;
+                            using (var reader = find.ExecuteReader())
+                            {
+                                if (reader.Read())
+                                {
+                                    customerId = reader.GetInt32(0);
+                                    if (reader.Read())
+                                        throw new InvalidOperationException("Several customers share this mobile number. Search and select the correct customer before creating a receipt.");
+                                }
+                                else
+                                    customerId = 0;
+                            }
+                        }
+                        if (customerId != 0)
+                        {
+                            using (var update = new SqlCommand(
+                                "UPDATE Customers SET FullName=@Name WHERE CustomerId=@Id",
+                                connection, transaction))
+                            {
+                                update.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = txtCustomer.Text.Trim();
+                                update.Parameters.Add("@Id", SqlDbType.Int).Value = customerId;
+                                update.ExecuteNonQuery();
+                            }
                         }
                         else
                         {
                             using (var insert = new SqlCommand(
                                 "INSERT INTO Customers(MobileNumber,FullName) OUTPUT INSERTED.CustomerId VALUES(@Mobile,@Name)",
                                 connection, transaction))
-                            { insert.Parameters.AddWithValue("@Mobile", digits); insert.Parameters.AddWithValue("@Name", txtCustomer.Text.Trim()); customerId = Convert.ToInt32(insert.ExecuteScalar()); }
+                            {
+                                insert.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = digits;
+                                insert.Parameters.Add("@Name", SqlDbType.NVarChar, 150).Value = txtCustomer.Text.Trim();
+                                customerId = Convert.ToInt32(insert.ExecuteScalar());
+                            }
                         }
                     }
 
@@ -691,22 +1250,82 @@ namespace MandaiSystem
                     string otaGale = isPheriParvana
                         ? "FERI-PARVANA-" + Guid.NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant()
                         : txtProperty.Text.Trim();
-                    using (var findProperty = new SqlCommand(
-                        "SELECT PropertyId FROM PropertyDetails WHERE MarketId=@MarketId AND OtaGaleNo=@No", connection, transaction))
+                    if (existingPropertyId.HasValue)
                     {
-                        findProperty.Parameters.AddWithValue("@MarketId", marketId);
-                        findProperty.Parameters.AddWithValue("@No", otaGale);
-                        object found = findProperty.ExecuteScalar();
-                        if (found != null) propertyId = Convert.ToInt32(found);
-                        else
+                        using (var findProperty = new SqlCommand(
+                            @"SELECT PropertyId FROM PropertyDetails
+                              WHERE PropertyId=@PropertyId AND MarketId=@MarketId AND OtaGaleNo=@No",
+                            connection, transaction))
+                        {
+                            findProperty.Parameters.Add("@PropertyId", SqlDbType.Int).Value = existingPropertyId.Value;
+                            findProperty.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                            findProperty.Parameters.Add("@No", SqlDbType.VarChar, 50).Value = otaGale;
+                            object found = findProperty.ExecuteScalar();
+                            if (found == null)
+                                throw new InvalidOperationException("The selected property no longer matches this market.");
+                            propertyId = Convert.ToInt32(found);
+                        }
+                    }
+                    else
+                    {
+                        using (var findProperty = new SqlCommand(
+                            "SELECT TOP 2 PropertyId FROM PropertyDetails WITH (UPDLOCK,HOLDLOCK) WHERE MarketId=@MarketId AND OtaGaleNo=@No ORDER BY PropertyId",
+                            connection, transaction))
+                        {
+                            findProperty.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                            findProperty.Parameters.Add("@No", SqlDbType.VarChar, 50).Value = otaGale;
+                            using (var reader = findProperty.ExecuteReader())
+                            {
+                                if (reader.Read())
+                                {
+                                    propertyId = reader.GetInt32(0);
+                                    if (reader.Read())
+                                        throw new InvalidOperationException("Several properties share this identification number. Search and select the correct property before creating a receipt.");
+                                }
+                                else
+                                    propertyId = 0;
+                            }
+                        }
+                        if (propertyId == 0)
                         {
                             using (var insertProperty = new SqlCommand(
                                 @"INSERT INTO PropertyDetails(CustomerId,MarketId,OtaGaleNo) OUTPUT INSERTED.PropertyId
                                   VALUES(@CustomerId,@MarketId,@No)",
                                 connection, transaction))
-                            { insertProperty.Parameters.AddWithValue("@CustomerId", customerId); insertProperty.Parameters.AddWithValue("@MarketId", marketId); insertProperty.Parameters.AddWithValue("@No", otaGale); propertyId = Convert.ToInt32(insertProperty.ExecuteScalar()); }
+                            {
+                                insertProperty.Parameters.Add("@CustomerId", SqlDbType.Int).Value = customerId;
+                                insertProperty.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                                insertProperty.Parameters.Add("@No", SqlDbType.VarChar, 50).Value = otaGale;
+                                propertyId = Convert.ToInt32(insertProperty.ExecuteScalar());
+                            }
                         }
                     }
+
+                    if (isVerifiedOnlinePayment)
+                    {
+                        var saved = verifiedPayment.Receipt;
+                        if ((saved.CustomerId.HasValue && saved.CustomerId.Value != customerId) ||
+                            (saved.PropertyId.HasValue && saved.PropertyId.Value != propertyId))
+                            throw new InvalidOperationException("The verified payment does not match the selected customer and property.");
+                        currentAmount = saved.CurrentAmount;
+                        previousSummary = new FinancialSummary
+                        {
+                            PreviousAmount = saved.PreviousAmount,
+                            PreviousAmountPaid = saved.PreviousAmountPaid,
+                            PreviousOutstandingAmount = saved.PreviousOutstandingAmount
+                        };
+                        previousOutstandingAmount = saved.PreviousOutstandingAmount;
+                        total = saved.TotalAmount;
+                    }
+                    else
+                    {
+                        previousSummary = isPheriParvana
+                            ? new FinancialSummary()
+                            : ReadFinancialSummary(connection, transaction, customerId, propertyId);
+                        previousOutstandingAmount = previousSummary.PreviousOutstandingAmount;
+                        total = currentAmount + previousOutstandingAmount;
+                    }
+                    SetFinancialSummary(previousSummary, currentAmount);
 
                     var now = DateTime.Now;
                     int startYear = now.Month >= 4 ? now.Year : now.Year - 1;
@@ -801,6 +1420,28 @@ namespace MandaiSystem
                         receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
                     }
 
+                    using (var settlement = new SqlCommand(
+                        @"INSERT INTO dbo.ReceiptSettlement
+                          (ReceiptId,CustomerId,PropertyId,PethId,PethNameSnapshot,PreviousPendingAmount,
+                           CurrentAmount,TotalPayableAmount,AmountReceived,RemainingPendingAmount)
+                          VALUES(@ReceiptId,@CustomerId,@PropertyId,@PethId,@PethName,@PreviousPending,
+                                 @Current,@Total,@Received,@Remaining)",
+                        connection, transaction))
+                    {
+                        settlement.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
+                        settlement.Parameters.Add("@CustomerId", SqlDbType.Int).Value = customerId;
+                        settlement.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
+                        settlement.Parameters.Add("@PethId", SqlDbType.Int).Value = pethId;
+                        settlement.Parameters.Add("@PethName", SqlDbType.NVarChar, 150).Value =
+                            ddlPeth.SelectedItem == null ? (object)DBNull.Value : ddlPeth.SelectedItem.Text;
+                        settlement.Parameters.Add("@PreviousPending", SqlDbType.Decimal).Value = previousOutstandingAmount;
+                        settlement.Parameters.Add("@Current", SqlDbType.Decimal).Value = currentAmount;
+                        settlement.Parameters.Add("@Total", SqlDbType.Decimal).Value = total;
+                        settlement.Parameters.Add("@Received", SqlDbType.Decimal).Value = total;
+                        settlement.Parameters.Add("@Remaining", SqlDbType.Decimal).Value = 0m;
+                        settlement.ExecuteNonQuery();
+                    }
+
                     if (permitId != 0)
                     {
                         using (var detail = new SqlCommand(
@@ -841,6 +1482,10 @@ namespace MandaiSystem
                             { "marketId", marketId },
                             { "pethId", pethId },
                             { "zoneId", zoneId },
+                            { "previousAmount", previousSummary.PreviousAmount },
+                            { "previousAmountPaid", previousSummary.PreviousAmountPaid },
+                            { "previousOutstandingAmount", previousOutstandingAmount },
+                            { "currentAmount", currentAmount },
                             { "totalAmount", total },
                             { "paymentMode", paymentMode },
                             { "status", "Paid" }
@@ -873,7 +1518,9 @@ namespace MandaiSystem
                     pnlResult.Visible = true;
                     ltReceiptNumber.Text = receiptNumber;
                     ltResultDetails.Text = BuildReceiptDetails(
-                        baseAmount, cgst, sgst, parvana, total, isPheriParvana,
+                        baseAmount, cgst, sgst, parvana, currentAmount,
+                        previousSummary.PreviousAmount, previousSummary.PreviousAmountPaid,
+                        previousOutstandingAmount, total, isPheriParvana,
                         txtAddress.Text, txtBusinessType.Text, pheriValidFrom, txtParticulars.Text,
                         ddlPeth.SelectedItem == null ? "" : ddlPeth.SelectedItem.Text,
                         zoneId.HasValue && ddlZone.SelectedItem != null ? ddlZone.SelectedItem.Text : "");
@@ -910,7 +1557,9 @@ namespace MandaiSystem
         }
 
         string BuildReceiptDetails(
-            decimal baseAmount, decimal cgst, decimal sgst, decimal fee, decimal total,
+            decimal baseAmount, decimal cgst, decimal sgst, decimal fee, decimal currentAmount,
+            decimal previousAmount, decimal previousAmountPaid, decimal previousOutstandingAmount,
+            decimal total,
             bool isPheriParvana, string address, string businessType, DateTime validFrom,
             string particulars, string pethName, string zoneName)
         {
@@ -919,11 +1568,18 @@ namespace MandaiSystem
             AppendReceiptDetail(html, "Peth", pethName);
             if (!string.IsNullOrWhiteSpace(zoneName))
                 AppendReceiptDetail(html, "Zone", zoneName);
+            if (previousAmount > 0m || previousAmountPaid > 0m || previousOutstandingAmount > 0m)
+            {
+                AppendReceiptDetail(html, "Previous amount", "₹" + previousAmount.ToString("N2"), true);
+                AppendReceiptDetail(html, "Previous amount paid", "₹" + previousAmountPaid.ToString("N2"), true);
+                AppendReceiptDetail(html, "Previous outstanding", "₹" + previousOutstandingAmount.ToString("N2"), true);
+            }
             AppendReceiptDetail(html, "Base amount", "₹" + baseAmount.ToString("N2"), true);
             AppendReceiptDetail(html, "CGST", "₹" + cgst.ToString("N2"), true);
             AppendReceiptDetail(html, "SGST", "₹" + sgst.ToString("N2"), true);
             AppendReceiptDetail(html, "Fee", "₹" + fee.ToString("N2"), true);
-            html.Append("<div class=\"receipt-detail-row receipt-total\"><dt>Total</dt><dd>₹")
+            AppendReceiptDetail(html, "Current amount", "₹" + currentAmount.ToString("N2"), true);
+            html.Append("<div class=\"receipt-detail-row receipt-total\"><dt>Total payable</dt><dd>₹")
                 .Append(total.ToString("N2"))
                 .Append("</dd></div>");
 
@@ -1206,6 +1862,21 @@ namespace MandaiSystem
             txtMobile.Text = pendingReceipt.CustomerMobile;
             txtCustomer.Text = pendingReceipt.CustomerName;
             txtProperty.Text = pendingReceipt.PropertyNumber;
+            txtCustomerPtn.Text = pendingReceipt.PTNNumber ?? "";
+            txtGaleNumber.Text = pendingReceipt.GaleNumber ?? "";
+            txtCustomerBusinessType.Text = pendingReceipt.CustomerBusinessType ?? "";
+            hfCustomerId.Value = pendingReceipt.CustomerId.HasValue
+                ? pendingReceipt.CustomerId.Value.ToString(CultureInfo.InvariantCulture)
+                : "";
+            hfPropertyId.Value = pendingReceipt.PropertyId.HasValue
+                ? pendingReceipt.PropertyId.Value.ToString(CultureInfo.InvariantCulture)
+                : "";
+            SetFinancialSummary(new FinancialSummary
+            {
+                PreviousAmount = pendingReceipt.PreviousAmount,
+                PreviousAmountPaid = pendingReceipt.PreviousAmountPaid,
+                PreviousOutstandingAmount = pendingReceipt.PreviousOutstandingAmount
+            }, pendingReceipt.CurrentAmount);
             txtBaseAmount.Text = pendingReceipt.BaseAmount.ToString(CultureInfo.InvariantCulture);
             txtAddress.Text = pendingReceipt.ApplicantAddress;
             txtBusinessType.Text = pendingReceipt.BusinessType;

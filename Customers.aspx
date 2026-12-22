@@ -3,7 +3,7 @@
     <h1>Customers</h1>
     <p class="muted">Search by name, mobile, email, OTA/Gale, market, or receipt number.</p>
     <div class="toolbar card">
-        <div class="field" style="width:100%;max-width:420px"><label>Search</label><asp:TextBox runat="server" ID="txtSearch" CssClass="input" /></div>
+        <div class="field customer-search-field"><label>Search</label><asp:TextBox runat="server" ID="txtSearch" CssClass="input" /></div>
         <asp:Button runat="server" ID="btnSearch" CssClass="button" Text="Search" OnClick="btnSearch_Click" />
     </div>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />

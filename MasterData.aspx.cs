@@ -354,8 +354,7 @@ namespace MandaiSystem
                 parameters.Add(new SqlParameter("@Search", "%" + search + "%"));
             }
             sql += " ORDER BY ExternalPethId";
-            gvPeth.DataSource = Database.Table(sql, parameters.ToArray());
-            gvPeth.DataBind();
+            BindPagedGrid(gvPeth, lblPethPageInfo, Database.Table(sql, parameters.ToArray()));
         }
 
         protected void gvPeth_PageIndexChanging(object sender, GridViewPageEventArgs e)
@@ -366,6 +365,7 @@ namespace MandaiSystem
 
         protected void gvPeth_RowCommand(object sender, GridViewCommandEventArgs e)
         {
+            if (e.CommandName != "EditPeth" && e.CommandName != "TogglePeth") return;
             int pethId = Convert.ToInt32(e.CommandArgument);
             if (e.CommandName == "EditPeth")
             {
@@ -743,7 +743,17 @@ namespace MandaiSystem
             LoadCustomers();
         }
 
-        protected void btnSearchCustomer_Click(object sender, EventArgs e) { LoadCustomers(); }
+        protected void btnSearchCustomer_Click(object sender, EventArgs e)
+        {
+            gvCustomers.PageIndex = 0;
+            LoadCustomers();
+        }
+
+        protected void ddlCustomerStatus_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            gvCustomers.PageIndex = 0;
+            LoadCustomers();
+        }
 
         void LoadCustomers()
         {
@@ -755,15 +765,18 @@ namespace MandaiSystem
                   FROM dbo.GaleOtaCustomerMaster WHERE SourceType=@Source";
             var parameters = new List<SqlParameter>();
             parameters.Add(new SqlParameter("@Source", source));
+            if (ddlCustomerStatus.SelectedValue == "Active") sql += " AND IsActive=1";
+            if (ddlCustomerStatus.SelectedValue == "Inactive") sql += " AND IsActive=0";
             string search = txtCustomerSearch.Text.Trim();
             if (!string.IsNullOrEmpty(search))
             {
-                sql += " AND (PTNNumber LIKE @Search OR GaleOtaNumber LIKE @Search)";
+                sql += @" AND (PTNNumber LIKE @Search OR GaleOtaNumber LIKE @Search
+                              OR FirstNameMr LIKE @Search OR MiddleNameMr LIKE @Search
+                              OR LastNameMr LIKE @Search OR BusinessType LIKE @Search)";
                 parameters.Add(new SqlParameter("@Search", "%" + search + "%"));
             }
             sql += " ORDER BY CustomerMasterId";
-            gvCustomers.DataSource = Database.Table(sql, parameters.ToArray());
-            gvCustomers.DataBind();
+            BindPagedGrid(gvCustomers, lblCustomerPageInfo, Database.Table(sql, parameters.ToArray()));
         }
 
         protected void gvCustomers_PageIndexChanging(object sender, GridViewPageEventArgs e)
@@ -774,6 +787,7 @@ namespace MandaiSystem
 
         protected void gvCustomers_RowCommand(object sender, GridViewCommandEventArgs e)
         {
+            if (e.CommandName != "EditCustomer" && e.CommandName != "ToggleCustomer") return;
             int customerId = Convert.ToInt32(e.CommandArgument);
             if (e.CommandName == "EditCustomer")
             {
@@ -829,6 +843,18 @@ namespace MandaiSystem
             Download(data, fileName);
         }
 
+        protected void btnSearchZone_Click(object sender, EventArgs e)
+        {
+            gvZones.PageIndex = 0;
+            LoadZones();
+        }
+
+        protected void gvZones_PageIndexChanging(object sender, GridViewPageEventArgs e)
+        {
+            gvZones.PageIndex = e.NewPageIndex;
+            LoadZones();
+        }
+
         protected void btnSaveZone_Click(object sender, EventArgs e)
         {
             if (string.IsNullOrWhiteSpace(txtZoneName.Text))
@@ -880,6 +906,7 @@ namespace MandaiSystem
 
         protected void gvZones_RowCommand(object sender, GridViewCommandEventArgs e)
         {
+            if (e.CommandName != "EditZone" && e.CommandName != "ToggleZone") return;
             int zoneId = Convert.ToInt32(e.CommandArgument);
             if (e.CommandName == "EditZone")
             {
@@ -918,9 +945,28 @@ namespace MandaiSystem
 
         void LoadZones()
         {
-            gvZones.DataSource = Database.Table(
-                "SELECT ZoneId,ZoneCode,ZoneName,ZoneNameMr,IsActive FROM dbo.ZoneMaster ORDER BY ZoneName");
-            gvZones.DataBind();
+            string sql = "SELECT ZoneId,ZoneCode,ZoneName,ZoneNameMr,IsActive FROM dbo.ZoneMaster";
+            var parameters = new List<SqlParameter>();
+            string search = txtZoneSearch.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                sql += " WHERE ZoneCode LIKE @Search OR ZoneName LIKE @Search OR ZoneNameMr LIKE @Search";
+                parameters.Add(new SqlParameter("@Search", "%" + search + "%"));
+            }
+            sql += " ORDER BY ZoneName";
+            BindPagedGrid(gvZones, lblZonePageInfo, Database.Table(sql, parameters.ToArray()));
+        }
+
+        static void BindPagedGrid(GridView grid, Label summary, DataTable data)
+        {
+            int pageCount = Math.Max(1, (int)Math.Ceiling((double)data.Rows.Count / grid.PageSize));
+            if (grid.PageIndex >= pageCount) grid.PageIndex = pageCount - 1;
+            grid.DataSource = data;
+            grid.DataBind();
+            summary.Text = data.Rows.Count == 0
+                ? "No records found."
+                : "Page " + (grid.PageIndex + 1) + " of " + pageCount + " | " +
+                  data.Rows.Count + " total records";
         }
 
         void ClearCustomerFields()

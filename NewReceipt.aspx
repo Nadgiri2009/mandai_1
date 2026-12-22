@@ -7,6 +7,11 @@
     <p class="muted">Market, GST rate, and rate card are looked up from configured master data.</p>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <asp:Panel runat="server" ID="pnlForm" CssClass="card">
+        <asp:Panel runat="server" ID="pnlCustomerIdentity" CssClass="field receipt-ptn-top">
+            <label>PTN Number</label>
+            <asp:TextBox runat="server" ID="txtCustomerPtn" CssClass="input" MaxLength="30"
+                AutoPostBack="true" OnTextChanged="txtCustomerPtn_TextChanged" />
+        </asp:Panel>
         <div class="grid">
             <div class="field"><label>Market Name</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></div>
             <div class="field"><label>Receipt Type</label><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></div>
@@ -22,45 +27,22 @@
             <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
         </div>
         <div class="grid">
+            <asp:Panel runat="server" ID="pnlGaleNumber" CssClass="field">
+                <label>Gale Number (where mapped)</label>
+                <asp:TextBox runat="server" ID="txtGaleNumber" CssClass="input" ReadOnly="true" />
+            </asp:Panel>
             <asp:Panel runat="server" ID="pnlProperty" CssClass="field">
                 <label><asp:Literal runat="server" ID="ltPropertyLabel" Text="OTA/Gale No." /></label>
-                <asp:TextBox runat="server" ID="txtProperty" CssClass="input" />
+                <asp:TextBox runat="server" ID="txtProperty" CssClass="input" MaxLength="30" />
             </asp:Panel>
             <div class="field"><label>Customer Mobile Number</label><asp:TextBox runat="server" ID="txtMobile" CssClass="input" MaxLength="10" /></div>
             <div class="field"><label>Customer Name</label><asp:TextBox runat="server" ID="txtCustomer" CssClass="input" /></div>
+            <asp:Panel runat="server" ID="pnlCustomerBusinessType" CssClass="field">
+                <label>Business Type</label>
+                <asp:TextBox runat="server" ID="txtCustomerBusinessType" CssClass="input" ReadOnly="true" />
+            </asp:Panel>
             <div class="field"><label>Employee</label><asp:TextBox runat="server" ID="txtEmployee" CssClass="input" ReadOnly="true" /></div>
         </div>
-        <asp:Panel runat="server" ID="pnlCustomerLookup" Visible="false" CssClass="card">
-            <h2>Customer Master Lookup</h2>
-            <div class="toolbar">
-                <div class="field">
-                    <label><asp:Literal runat="server" ID="ltCustomerLookupLabel" Text="PTN Number" /></label>
-                    <asp:TextBox runat="server" ID="txtCustomerLookup" CssClass="input" />
-                </div>
-                <asp:Button runat="server" ID="btnCustomerLookup" CssClass="button secondary"
-                    Text="Search Customer Master" OnClick="btnCustomerLookup_Click" />
-            </div>
-            <asp:Label runat="server" ID="lblCustomerLookupMessage" CssClass="muted" />
-            <div class="table-wrap">
-                <asp:GridView runat="server" ID="gvCustomerLookup" AutoGenerateColumns="false"
-                    DataKeyNames="CustomerMasterId" OnRowCommand="gvCustomerLookup_RowCommand">
-                    <Columns>
-                        <asp:BoundField DataField="GaleOtaNumber" HeaderText="Ota Identification Number" />
-                        <asp:BoundField DataField="PTNNumber" HeaderText="PTN Number" />
-                        <asp:BoundField DataField="FirstNameMr" HeaderText="First Name (Marathi)" />
-                        <asp:BoundField DataField="MiddleNameMr" HeaderText="Middle Name (Marathi)" />
-                        <asp:BoundField DataField="LastNameMr" HeaderText="Last Name (Marathi)" />
-                        <asp:BoundField DataField="BusinessType" HeaderText="Business Type" />
-                        <asp:BoundField DataField="SourceType" HeaderText="Source" />
-                        <asp:TemplateField HeaderText="Action"><ItemTemplate>
-                            <asp:LinkButton runat="server" CommandName="UseCustomer"
-                                CommandArgument='<%# Eval("CustomerMasterId") %>' CssClass="icon-action"
-                                Text="Use customer" />
-                        </ItemTemplate></asp:TemplateField>
-                    </Columns>
-                </asp:GridView>
-            </div>
-        </asp:Panel>
         <asp:Panel runat="server" ID="pnlFeri" Visible="false" CssClass="card receipt-details-section">
             <h2>Feri Parvana Details</h2>
             <div class="grid">
@@ -74,19 +56,32 @@
                 <div class="field"><label>Particulars</label><asp:TextBox runat="server" ID="txtParticulars" CssClass="input" Text="Feri Parvana Fee" /></div>
             </div>
         </asp:Panel>
-        <div class="field" style="max-width:320px;margin-top:12px">
+        <div class="field receipt-payment-field">
             <label>Payment Mode</label>
             <asp:DropDownList runat="server" ID="ddlPaymentMode" CssClass="select">
                 <asp:ListItem Text="Cash" Value="Cash" />
                 <asp:ListItem Text="Razorpay (Card / UPI / Netbanking)" Value="Razorpay" />
             </asp:DropDownList>
         </div>
-        <div style="margin-top:16px"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Generate Receipt" OnClick="btnCreate_Click" /></div>
+        <div class="card receipt-financial-summary" aria-live="polite">
+            <h2>Previous balance and payable amount</h2>
+            <div class="receipt-summary-grid">
+                <div><span>Previous Amount</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmount" Text="0.00" /></strong></div>
+                <div><span>Previous Amount Paid</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmountPaid" Text="0.00" /></strong></div>
+                <div><span>Previous Outstanding Balance</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousOutstanding" Text="0.00" /></strong></div>
+                <div><span>Current Amount</span><strong>&#8377;<span id="currentAmountSummary"><asp:Literal runat="server" ID="ltCurrentAmount" Text="0.00" /></span></strong></div>
+                <div class="receipt-financial-total"><span>Total Payable Amount</span><strong>&#8377;<span id="totalPayableSummary"><asp:Literal runat="server" ID="ltTotalPayable" Text="0.00" /></span></strong></div>
+            </div>
+        </div>
+        <div class="receipt-submit-row"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Make Payment" OnClick="btnCreate_Click" /></div>
     </asp:Panel>
     <asp:HiddenField runat="server" ID="hdnRazorpayPaymentId" />
     <asp:HiddenField runat="server" ID="hdnRazorpaySignature" />
     <asp:HiddenField runat="server" ID="hdnRazorpayOrderId" />
     <asp:HiddenField runat="server" ID="hdnRazorpayCancelled" />
+    <asp:HiddenField runat="server" ID="hfCustomerId" />
+    <asp:HiddenField runat="server" ID="hfPropertyId" />
+    <asp:HiddenField runat="server" ID="hfPreviousOutstanding" Value="0" />
     <asp:Button runat="server" ID="btnVerifyRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnVerifyRazorpay_Click" />
     <asp:Button runat="server" ID="btnCancelRazorpay" CssClass="postback-trigger" UseSubmitBehavior="false" CausesValidation="false" OnClick="btnCancelRazorpay_Click" />
     <asp:Panel runat="server" ID="pnlResult" Visible="false" CssClass="card print-receipt">
@@ -128,6 +123,9 @@
             var amountRow = document.querySelector('.receipt-amount-row');
             var calculation = amountRow && amountRow.querySelector('[data-calculation-mode]');
             if (!amountInput || !amountRow || !calculation) return;
+            var previousOutstanding = document.getElementById('<%= hfPreviousOutstanding.ClientID %>');
+            var currentAmountSummary = document.getElementById('currentAmountSummary');
+            var totalPayableSummary = document.getElementById('totalPayableSummary');
 
             function setAmount(name, value) {
                 var target = amountRow.querySelector('[data-breakdown-value="' + name + '"]');
@@ -138,6 +136,13 @@
                 return value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             }
 
+            function updateFinancialSummary(currentAmount) {
+                var previous = Number((previousOutstanding && previousOutstanding.value || '0').replace(/,/g, ''));
+                if (!isFinite(previous) || previous < 0) previous = 0;
+                if (currentAmountSummary) currentAmountSummary.textContent = formatAmount(currentAmount);
+                if (totalPayableSummary) totalPayableSummary.textContent = formatAmount(previous + currentAmount);
+            }
+
             function updateBreakdown() {
                 var baseAmount = Number((amountInput.value || '').replace(/,/g, ''));
                 if (!isFinite(baseAmount) || baseAmount <= 0) {
@@ -145,6 +150,7 @@
                     setAmount('sgst', '-');
                     setAmount('fee', '-');
                     setAmount('total', '-');
+                    updateFinancialSummary(0);
                     return;
                 }
 
@@ -160,7 +166,9 @@
                 setAmount('cgst', formatAmount(cgst));
                 setAmount('sgst', formatAmount(sgst));
                 setAmount('fee', formatAmount(fee));
-                setAmount('total', formatAmount(baseAmount + cgst + sgst + fee));
+                var currentAmount = baseAmount + cgst + sgst + fee;
+                setAmount('total', formatAmount(currentAmount));
+                updateFinancialSummary(currentAmount);
             }
 
             amountInput.addEventListener('input', updateBreakdown);
