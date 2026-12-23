@@ -34,6 +34,8 @@ body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:#1e293b; backgro
 .receipt-ptn-top { margin-bottom:var(--space-4); }
 .receipt-payment-field { max-width:320px; margin-top:var(--space-3); }
 .receipt-submit-row { margin-top:var(--space-4); }
+.receipt-verification-qr { margin:0 auto 16px; text-align:center; }
+.receipt-verification-image { display:inline-block; width:180px; height:180px; object-fit:contain; }
 .customer-search-field { width:100%; max-width:420px; }
 .master-table-wrap { margin-top:var(--space-4); }
 .login-field { margin-bottom:var(--space-3); }

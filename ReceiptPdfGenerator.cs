@@ -12,6 +12,7 @@ public static class ReceiptPdfGenerator
 {
     const int RasterWidth = 464;
     const int MarginPixels = 16;
+    const int VerificationQrSize = 180;
     const double PaperWidthPoints = 58d * 72d / 25.4d;
 
     public static byte[] Generate(DataRow receipt)
@@ -26,7 +27,9 @@ public static class ReceiptPdfGenerator
             int contentWidth = RasterWidth - MarginPixels * 2;
             var lines = BuildLines(receipt, regular, bold, title);
             var rendered = new List<RenderedLine>();
-            int height = MarginPixels;
+            byte[] verificationQrImage = GetVerificationQrImage(receipt);
+            int height = MarginPixels +
+                (verificationQrImage == null ? 0 : VerificationQrSize + 12);
 
             foreach (ReceiptLine line in lines)
             {
@@ -55,6 +58,20 @@ public static class ReceiptPdfGenerator
                 graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
 
                 int y = MarginPixels;
+                if (verificationQrImage != null)
+                {
+                    using (var qrStream = new MemoryStream(verificationQrImage))
+                    using (var qrBitmap = new Bitmap(qrStream))
+                    {
+                        graphics.DrawImage(qrBitmap,
+                            (RasterWidth - VerificationQrSize) / 2,
+                            y,
+                            VerificationQrSize,
+                            VerificationQrSize);
+                    }
+                    y += VerificationQrSize + 12;
+                }
+
                 foreach (RenderedLine line in rendered)
                 {
                     if (line.Text == null)
@@ -105,9 +122,11 @@ public static class ReceiptPdfGenerator
         string validFrom = DateText(receipt, "LicenseValidFrom");
         string validTo = DateText(receipt, "LicenseValidTo");
         bool isPheriParvana = Security.IsPheriParvanaType(Text(receipt, "TypeName"));
+        bool isHawker = string.Equals(Text(receipt, "TypeName"), "Hawker", StringComparison.OrdinalIgnoreCase);
         string propertyNumber = Text(receipt, "OtaGaleNo");
         if (!isPheriParvana && !string.IsNullOrWhiteSpace(propertyNumber))
-            lines.Add(new ReceiptLine("OTA/GALE: " + propertyNumber, regular, false, false));
+            lines.Add(new ReceiptLine((isHawker ? "HAWKER/PROPERTY: " : "OTA/GALE: ") +
+                propertyNumber, regular, false, false));
         if (isPheriParvana)
         {
             string applicantAddress = Text(receipt, "ApplicantAddress").Replace("\r", " ").Replace("\n", " ");
@@ -131,8 +150,13 @@ public static class ReceiptPdfGenerator
         lines.Add(new ReceiptLine("Payment: " + Text(receipt, "PaymentMode") + " (" + Text(receipt, "Status") + ")", regular, false, false));
         lines.Add(new ReceiptLine("", regular, false, true));
         lines.Add(new ReceiptLine("Base: Rs. " + Money(receipt, "BaseAmount"), regular, false, false));
-        lines.Add(new ReceiptLine("CGST: Rs. " + Money(receipt, "CGSTAmount"), regular, false, false));
-        lines.Add(new ReceiptLine("SGST: Rs. " + Money(receipt, "SGSTAmount"), regular, false, false));
+        if (isHawker)
+            lines.Add(new ReceiptLine("GST: Not applicable", regular, false, false));
+        else
+        {
+            lines.Add(new ReceiptLine("CGST: Rs. " + Money(receipt, "CGSTAmount"), regular, false, false));
+            lines.Add(new ReceiptLine("SGST: Rs. " + Money(receipt, "SGSTAmount"), regular, false, false));
+        }
         lines.Add(new ReceiptLine("Parvana fee: Rs. " + Money(receipt, "ParvanaFeeAmount"), regular, false, false));
         if (receipt.Table.Columns.Contains("PreviousPendingAmount") &&
             receipt["PreviousPendingAmount"] != DBNull.Value &&
@@ -159,6 +183,14 @@ public static class ReceiptPdfGenerator
         if (string.IsNullOrWhiteSpace(marathi)) return english ?? "";
         if (string.IsNullOrWhiteSpace(english)) return marathi;
         return marathi + " / " + english;
+    }
+
+    static byte[] GetVerificationQrImage(DataRow receipt)
+    {
+        return receipt.Table.Columns.Contains("VerificationQrImage") &&
+            receipt["VerificationQrImage"] != DBNull.Value
+            ? (byte[])receipt["VerificationQrImage"]
+            : null;
     }
 
     static List<string> Wrap(Graphics graphics, string value, Font font, int width)

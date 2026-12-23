@@ -49,5 +49,6 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.Label lblMessage;
         protected System.Web.UI.WebControls.TextBox txtDateTo;
         protected System.Web.UI.WebControls.Panel pnlResult;
+        protected System.Web.UI.WebControls.Literal ltVerificationQr;
     }
 }

@@ -1,6 +1,7 @@
 # .NET / ASP.NET Core
 [Bb]in/
 [Oo]bj/
+packages/
 *.user
 *.suo
 *.userosscache

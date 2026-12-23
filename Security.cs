@@ -75,7 +75,7 @@ public static class Security
     public static bool CanAccessReceiptType(string typeName)
     {
         string normalized = (typeName ?? "").Trim().ToLowerInvariant();
-        if (normalized == "ota" || normalized == "gale")
+        if (normalized == "ota" || normalized == "gale" || normalized == "hawker")
             return true;
         return IsPheriParvanaType(normalized) && IsPheriParvanaAuthorized();
     }
@@ -95,8 +95,8 @@ public static class Security
     public static string ReceiptTypeVisibilityPredicate()
     {
         string typeNames = IsPheriParvanaAuthorized()
-            ? "('ota','gale','receipt','pheri parvana','feri parvana')"
-            : "('ota','gale')";
+            ? "('ota','gale','hawker','receipt','pheri parvana','feri parvana')"
+            : "('ota','gale','hawker')";
         return "r.ReceiptTypeId IN (SELECT ReceiptTypeId FROM ReceiptTypes " +
             "WHERE LOWER(LTRIM(RTRIM(TypeName))) IN " + typeNames + ")";
     }

@@ -124,7 +124,7 @@ namespace MandaiSystem
                                 THEN 'Pheri Parvana' ELSE TypeName END AS TypeName
                     FROM ReceiptTypes
                     WHERE IsActive=1
-                      AND (LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale')
+                      AND (LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale','hawker')
                            OR ReceiptTypeId=(
                                SELECT TOP 1 ReceiptTypeId FROM ReceiptTypes
                                WHERE IsActive=1
@@ -133,7 +133,7 @@ namespace MandaiSystem
                                    WHEN 'pheri parvana' THEN 0 WHEN 'feri parvana' THEN 1 ELSE 2 END))
                     ORDER BY CASE WHEN LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale') THEN 0 ELSE 1 END,TypeName"
                 : @"SELECT ReceiptTypeId,TypeName FROM ReceiptTypes
-                    WHERE IsActive=1 AND LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale')
+                    WHERE IsActive=1 AND LOWER(LTRIM(RTRIM(TypeName))) IN ('ota','gale','hawker')
                     ORDER BY TypeName";
             ddlType.DataSource = Database.Table(query);
             ddlType.DataTextField = "TypeName";
@@ -196,8 +196,12 @@ namespace MandaiSystem
                 return;
             }
             var key = (typeName ?? "").Trim().ToLowerInvariant();
+            txtBaseAmount.ReadOnly = key == "hawker" ||
+                !(Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin");
             pnlFeri.Visible = Security.IsPheriParvanaType(key);
             pnlProperty.Visible = !pnlFeri.Visible;
+            if (key == "hawker")
+                ltPropertyLabel.Text = "Hawker/Property No.";
             if (key == "ota")
             {
                 ltPropertyLabel.Text = "OTA No.";
@@ -232,6 +236,8 @@ namespace MandaiSystem
             var row = typeTable.Rows[0];
             string typeName = Convert.ToString(row["TypeName"]);
             string key = typeName.Trim().ToLowerInvariant();
+            txtBaseAmount.ReadOnly = key == "hawker" ||
+                !(Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin");
             if (!Security.CanAccessReceiptType(typeName))
             {
                 lblMessage.CssClass = "error";
@@ -248,6 +254,10 @@ namespace MandaiSystem
                 UpdateBreakdownPreview();
                 return;
             }
+            if (key == "hawker" &&
+                (row["FixedBaseAmount"] == DBNull.Value ||
+                 Convert.ToDecimal(row["FixedBaseAmount"]) <= 0m))
+                throw new InvalidOperationException("The Hawker amount has not been configured.");
             if (row["FixedBaseAmount"] != DBNull.Value)
             {
                 txtBaseAmount.Text = Convert.ToDecimal(row["FixedBaseAmount"]).ToString("0.00");
@@ -301,7 +311,25 @@ namespace MandaiSystem
             decimal cgst, sgst, parvana;
             decimal cgstRate = 0m, sgstRate = 0m, fixedCgst = 0m, fixedSgst = 0m;
             string calculationMode = "percent";
-            if (key == "ota" || key == "gale")
+            if (key == "hawker")
+            {
+                if (row["FixedBaseAmount"] == DBNull.Value ||
+                    Convert.ToDecimal(row["FixedBaseAmount"]) <= 0m)
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "The Hawker amount has not been configured.";
+                    UpdateFinancialSummaryCurrentAmount(0m);
+                    return;
+                }
+                baseAmount = Convert.ToDecimal(row["FixedBaseAmount"]);
+                txtBaseAmount.Text = baseAmount.ToString("0.00", CultureInfo.InvariantCulture);
+                calculationMode = "fixed";
+                cgst = 0m;
+                sgst = 0m;
+                parvana = 0m;
+                SetFinancialSummary(new FinancialSummary(), baseAmount);
+            }
+            else if (key == "ota" || key == "gale")
             {
                 cgstRate = 9m;
                 sgstRate = 9m;
@@ -348,17 +376,20 @@ namespace MandaiSystem
                 parvana = Convert.ToDecimal(gst[0]["ParvanaFeeAmount"]);
             }
             var total = baseAmount + cgst + sgst + parvana;
+            string cgstLabel = key == "hawker" ? "CGST (0%)" : "CGST";
+            string sgstLabel = key == "hawker" ? "SGST (0%)" : "SGST";
             ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
                 "<div class=\"field receipt-amount-field\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:0.####}\" data-sgst-rate=\"{2:0.####}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
-                "<label>CGST</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6:N2}</span></output></div>" +
+                "<label>{10}</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
-                "<div class=\"field receipt-amount-field\"><label>SGST</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7:N2}</span></output></div>" +
+                "<div class=\"field receipt-amount-field\"><label>{11}</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
                 "<div class=\"field receipt-amount-field\"><label>Fee</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"fee\" aria-live=\"polite\">{8:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">=</span>" +
                 "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Total</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
-                calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana, cgst, sgst, parvana, total);
+                calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana,
+                cgst, sgst, parvana, total, cgstLabel, sgstLabel);
             UpdateFinancialSummaryCurrentAmount(total);
         }
 
@@ -808,6 +839,8 @@ namespace MandaiSystem
 
         void SetFinancialSummary(FinancialSummary summary, decimal currentAmount)
         {
+            if (IsHawkerSelected())
+                summary = new FinancialSummary();
             ltPreviousAmount.Text = summary.PreviousAmount.ToString("N2", CultureInfo.CurrentCulture);
             ltPreviousAmountPaid.Text = summary.PreviousAmountPaid.ToString("N2", CultureInfo.CurrentCulture);
             ltPreviousOutstanding.Text = summary.PreviousOutstandingAmount.ToString("N2", CultureInfo.CurrentCulture);
@@ -821,8 +854,16 @@ namespace MandaiSystem
             if (!decimal.TryParse(hfPreviousOutstanding.Value, NumberStyles.Number,
                 CultureInfo.InvariantCulture, out previousOutstanding))
                 previousOutstanding = 0m;
+            if (IsHawkerSelected())
+                previousOutstanding = 0m;
             ltCurrentAmount.Text = currentAmount.ToString("N2", CultureInfo.CurrentCulture);
             ltTotalPayable.Text = (previousOutstanding + currentAmount).ToString("N2", CultureInfo.CurrentCulture);
+        }
+
+        bool IsHawkerSelected()
+        {
+            return ddlType.SelectedItem != null &&
+                string.Equals(ddlType.SelectedItem.Text, "Hawker", StringComparison.OrdinalIgnoreCase);
         }
 
         decimal CurrentAmountFromDisplay()
@@ -974,7 +1015,15 @@ namespace MandaiSystem
                 return;
             }
             bool isPheriParvana = Security.IsPheriParvanaType(key);
-            if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
+            bool isHawker = key == "hawker";
+            if (isHawker)
+            {
+                if (tr["FixedBaseAmount"] == DBNull.Value ||
+                    Convert.ToDecimal(tr["FixedBaseAmount"]) <= 0m)
+                { lblMessage.Text = "The Hawker amount has not been configured."; return; }
+                baseAmount = Convert.ToDecimal(tr["FixedBaseAmount"]);
+            }
+            else if (!decimal.TryParse(txtBaseAmount.Text, out baseAmount) || baseAmount <= 0)
             { lblMessage.Text = "Enter a valid base amount."; return; }
             var digits = "";
             foreach (char c in txtMobile.Text ?? "") if (char.IsDigit(c)) digits += c;
@@ -996,7 +1045,13 @@ namespace MandaiSystem
             }
             decimal cgst, sgst, parvana;
             string overrideReason = null;
-            if (key == "ota" || key == "gale")
+            if (isHawker)
+            {
+                cgst = 0m;
+                sgst = 0m;
+                parvana = 0m;
+            }
+            else if (key == "ota" || key == "gale")
             {
                 cgst = Math.Round(baseAmount * 9m / 100m, 2);
                 sgst = cgst;
@@ -1054,7 +1109,8 @@ namespace MandaiSystem
                 lblMessage.Text = targetError;
                 return;
             }
-            FinancialSummary previousSummary = existingCustomerId.HasValue && existingPropertyId.HasValue
+            FinancialSummary previousSummary = !isHawker &&
+                existingCustomerId.HasValue && existingPropertyId.HasValue
                 ? ReadFinancialSummary(existingCustomerId.Value, existingPropertyId.Value)
                 : new FinancialSummary();
             SetFinancialSummary(previousSummary, currentAmount);
@@ -1146,6 +1202,7 @@ namespace MandaiSystem
             using (var transaction = connection.BeginTransaction())
             {
                 bool committed = false;
+                string verificationQrMarkup = null;
                 try
                 {
                     using (var validate = new SqlCommand(
@@ -1420,6 +1477,10 @@ namespace MandaiSystem
                         receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
                     }
 
+                    ReceiptVerificationService.IssuedToken verification =
+                        ReceiptVerificationService.Create(connection, transaction, receiptId, Request.Url);
+                    verificationQrMarkup = verification.QrMarkup();
+
                     using (var settlement = new SqlCommand(
                         @"INSERT INTO dbo.ReceiptSettlement
                           (ReceiptId,CustomerId,PropertyId,PethId,PethNameSnapshot,PreviousPendingAmount,
@@ -1517,10 +1578,11 @@ namespace MandaiSystem
                     pnlForm.Visible = false;
                     pnlResult.Visible = true;
                     ltReceiptNumber.Text = receiptNumber;
+                    ltVerificationQr.Text = verificationQrMarkup;
                     ltResultDetails.Text = BuildReceiptDetails(
                         baseAmount, cgst, sgst, parvana, currentAmount,
                         previousSummary.PreviousAmount, previousSummary.PreviousAmountPaid,
-                        previousOutstandingAmount, total, isPheriParvana,
+                        previousOutstandingAmount, total, isPheriParvana, isHawker,
                         txtAddress.Text, txtBusinessType.Text, pheriValidFrom, txtParticulars.Text,
                         ddlPeth.SelectedItem == null ? "" : ddlPeth.SelectedItem.Text,
                         zoneId.HasValue && ddlZone.SelectedItem != null ? ddlZone.SelectedItem.Text : "");
@@ -1559,8 +1621,8 @@ namespace MandaiSystem
         string BuildReceiptDetails(
             decimal baseAmount, decimal cgst, decimal sgst, decimal fee, decimal currentAmount,
             decimal previousAmount, decimal previousAmountPaid, decimal previousOutstandingAmount,
-            decimal total,
-            bool isPheriParvana, string address, string businessType, DateTime validFrom,
+            decimal total, bool isPheriParvana, bool isHawker,
+            string address, string businessType, DateTime validFrom,
             string particulars, string pethName, string zoneName)
         {
             var html = new System.Text.StringBuilder();
@@ -1575,8 +1637,13 @@ namespace MandaiSystem
                 AppendReceiptDetail(html, "Previous outstanding", "₹" + previousOutstandingAmount.ToString("N2"), true);
             }
             AppendReceiptDetail(html, "Base amount", "₹" + baseAmount.ToString("N2"), true);
-            AppendReceiptDetail(html, "CGST", "₹" + cgst.ToString("N2"), true);
-            AppendReceiptDetail(html, "SGST", "₹" + sgst.ToString("N2"), true);
+            if (isHawker)
+                AppendReceiptDetail(html, "GST", "Not applicable");
+            else
+            {
+                AppendReceiptDetail(html, "CGST", "₹" + cgst.ToString("N2"), true);
+                AppendReceiptDetail(html, "SGST", "₹" + sgst.ToString("N2"), true);
+            }
             AppendReceiptDetail(html, "Fee", "₹" + fee.ToString("N2"), true);
             AppendReceiptDetail(html, "Current amount", "₹" + currentAmount.ToString("N2"), true);
             html.Append("<div class=\"receipt-detail-row receipt-total\"><dt>Total payable</dt><dd>₹")

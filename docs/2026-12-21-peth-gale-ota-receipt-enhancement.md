@@ -336,3 +336,86 @@ Zone do not enter the amount calculation.
 5. Test receipt creation with Peth and with/without Zone, review an older
    receipt and its PDF, and confirm the migrated database's configured amount
    calculations and permissions before production rollout.
+
+## Follow-up implementation log (2026-12-23)
+
+### Inspection and workbook mapping
+
+- Confirmed the application remains classic ASP.NET Web Forms on .NET Framework
+  4.8, using ADO.NET and the existing SQL Server receipt, payment, type,
+  configuration, authorization, print, and PDF paths.
+- Hawker uses the existing `ReceiptTypes.FixedBaseAmount` configuration, which
+  the authorized Admin/SuperAdmin master screen already manages. It does not
+  create a second rate table.
+- The new financial workbook differs from the earlier customer-only workbook:
+  the inspected content has Gala (412 rows), Ote (1,000 rows), and Khulijaga
+  (6 rows), plus Receipt, Sheet1, and Sheet2. It contains duplicate/malformed
+  identifiers and blank fields that require a reconciliation report.
+- `GaleOtaCustomerMaster` stores identity fields, not the new monthly, prior,
+  and current financial columns. Sheet2 has no usable headers to verify
+  payment mappings. No financial or historical payment rows were imported.
+- A read-only catalog/data inspection connected to
+  `localhost\SQLEXPRESS02` / `MandaiSystemDb`. The live database has 54 tables;
+  `GaleOtaRecords`, `MandaiCustomerIdentity`, and `PaymentTransactions` exist
+  but are empty, despite not appearing in the checked-in migrations.
+- The live `GaleOtaCustomerMaster` contains 216 active records: 113 Gale and
+  103 Ota. One Ota record has no PTN; no duplicate PTN groups or duplicate Ota
+  identifier groups were found. `ExcelImportStaging` also contains 216 rows.
+  `PethMaster` contains 56 rows. These counts describe the current database,
+  not an import of the newer financial workbook.
+- The data file is 72 MB allocated / 10.125 MB used; the log is 8 MB allocated
+  / about 1.98 MB used. Tables reserve about 6.56 MB and use about 2.11 MB.
+  The current receipt types are Ota and Gale; Hawker and
+  `ReceiptVerificationTokens` are not yet present because the migration has
+  not been applied.
+
+### Hawker receipt type
+
+- Added Hawker through the existing receipt-type mechanism. The migration seeds
+  an initial base amount of 25.00 with zero CGST/SGST; subsequent administrator
+  configuration remains database-backed.
+- The receipt form reads the configured value, is read-only for receipt
+  operators, and the server replaces any submitted base amount with the
+  configured value. Hawker calculations always set GST and fee to zero and
+  exclude prior property balances, so the payable amount is the configured
+  Hawker amount. Ota/Gale calculations were not changed.
+- Existing receipt-type access rules now include Hawker for the same users who
+  can create Ota/Gale receipts. No payment or SMS integration code was changed.
+
+### Receipt QR verification
+
+- Added a standalone read-only verification page. QR payloads contain only a
+  random 256-bit token; SQL stores its SHA-256 hash and a revocation timestamp.
+- The page shows receipt number/date/type, property identification, PTN when
+  present, payable/paid/outstanding amounts, and status calculated from saved
+  settlement/payment records. It does not show customer name/mobile, and it
+  does not update payment status.
+- QR images are included in the immediate receipt print view, receipt detail
+  print view, and generated PDF. Existing expiring SMS download tokens and SMS
+  delivery code were left unchanged.
+- Added `QRCoder` 1.10.0 for local QR generation and the
+  `database/hawker_receipt_qr_verification.sql` migration for Hawker
+  configuration and verification-token storage.
+
+### Validation and remaining work
+
+- NuGet restore succeeded; `dotnet build .\MandaiWebForms.csproj --no-restore`
+  succeeded with 0 warnings and 0 errors; `git diff --check` passed.
+- Generated a sample HTTPS verification QR and decoded it with OpenCV; the
+  decoded URL matched the input. This did not exercise database token lookup.
+- A read-only check found 22 receipts (12 with `Paid` status and 10 with
+  `Pending` status), 10 payment rows, and 2 settlement rows. No live receipt
+  creation, QR token lookup, PDF endpoint, or role-by-role tests were run.
+  The migration was not applied; no production data was modified.
+- No SMS or payment-gateway source files were changed. Those integrations were
+  not exercised end-to-end.
+- Before deployment, apply the migration to the verified database and set
+  `Receipts:PublicBaseUrl` to the official HTTPS base URL. Validate the public
+  verification page and QR status against saved receipt/payment records.
+- Table consolidation remains deferred. The live schema has eight duplicate
+  foreign-key groups across `FeriParvanaPermits`, `ReceiptDetails`, and
+  `Receipts`; these were left untouched. The customer master and staging tables
+  are small and serve different purposes, while merging tables would not
+  automatically reduce the 72 MB allocated data file. Do not merge, drop, or
+  shrink tables/files without a verified source/target mapping, dependency and
+  row reconciliation, and an approved backup plan.

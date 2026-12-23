@@ -199,6 +199,16 @@ CREATE TABLE ReceiptDownloadTokens (
 );
 CREATE INDEX IX_ReceiptDownloadTokens_Receipt ON ReceiptDownloadTokens(ReceiptId, ExpiresAt);
 
+CREATE TABLE ReceiptVerificationTokens (
+    TokenHash   VARBINARY(32) NOT NULL PRIMARY KEY,
+    ReceiptId   BIGINT NOT NULL FOREIGN KEY REFERENCES Receipts(ReceiptId),
+    CreatedAt   DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    RevokedAt   DATETIME2 NULL,
+    RevokedBy   INT NULL FOREIGN KEY REFERENCES Users(UserId)
+);
+CREATE INDEX IX_ReceiptVerificationTokens_Receipt
+    ON ReceiptVerificationTokens(ReceiptId, RevokedAt);
+
 CREATE TABLE ReceiptSmsNotifications (
     NotificationId BIGINT IDENTITY PRIMARY KEY,
     ReceiptId      BIGINT NOT NULL FOREIGN KEY REFERENCES Receipts(ReceiptId),
@@ -353,6 +363,9 @@ INSERT INTO Roles (RoleName) SELECT 'Auditor' WHERE NOT EXISTS (SELECT 1 FROM Ro
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Ota' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Ota');
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Gale' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Gale');
 INSERT INTO ReceiptTypes (TypeName) SELECT 'Receipt' WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Receipt');
+INSERT INTO ReceiptTypes (TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount)
+SELECT 'Hawker',25.00,0.00,0.00
+WHERE NOT EXISTS (SELECT 1 FROM ReceiptTypes WHERE TypeName = 'Hawker');
 
 CREATE UNIQUE INDEX UX_EMA_User_Market_Active
     ON EmployeeMarketAssignment(UserId, MarketId)

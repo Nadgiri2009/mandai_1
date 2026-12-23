@@ -61,6 +61,11 @@ namespace MandaiSystem
                 Context.ApplicationInstance.CompleteRequest();
                 return;
             }
+            ReceiptVerificationService.IssuedToken verification =
+                ReceiptVerificationService.Create(Convert.ToInt64(row["ReceiptId"]), Request.Url);
+            if (!receipt.Columns.Contains("VerificationQrImage"))
+                receipt.Columns.Add("VerificationQrImage", typeof(byte[]));
+            row["VerificationQrImage"] = verification.QrImage;
             byte[] pdf = ReceiptPdfGenerator.Generate(row);
             string number = Convert.ToString(row["ReceiptNumber"]);
             AuditLogger.Write(Context, "DOWNLOAD", "ReceiptPdf", number,
@@ -114,7 +119,7 @@ namespace MandaiSystem
         DataTable LoadReceipt(string filter, params SqlParameter[] parameters)
         {
             return Database.Table(
-                @"SELECT TOP 1 r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
+                @"SELECT TOP 1 r.ReceiptId,r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
                          COALESCE(rs.PreviousPendingAmount,0) AS PreviousPendingAmount,
                          COALESCE(rs.CurrentAmount,r.TotalAmount) AS CurrentAmount,

@@ -33,7 +33,12 @@
     <Compile Include="Integrations.cs" />
     <Compile Include="ReceiptPdfGenerator.cs" />
     <Compile Include="ReceiptSmsService.cs" />
+    <Compile Include="ReceiptVerificationService.cs" />
     <Compile Include="ExcelMasterService.cs" />
+    <Reference Include="QRCoder">
+      <HintPath>packages\QRCoder.1.10.0\lib\net40\QRCoder.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Data" />
@@ -53,6 +58,7 @@
     <Compile Include="NewReceipt.aspx.cs"><DependentUpon>NewReceipt.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="ReceiptDetail.aspx.cs"><DependentUpon>ReceiptDetail.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="ReceiptPdf.aspx.cs"><DependentUpon>ReceiptPdf.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
+    <Compile Include="ReceiptVerification.aspx.cs"><DependentUpon>ReceiptVerification.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="Customers.aspx.cs"><DependentUpon>Customers.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="Reports.aspx.cs"><DependentUpon>Reports.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
     <Compile Include="AuditLogs.aspx.cs"><DependentUpon>AuditLogs.aspx</DependentUpon><SubType>ASPXCodeBehind</SubType></Compile>
@@ -63,6 +69,7 @@
     <Compile Include="Receipts.aspx.designer.cs" />
     <Compile Include="NewReceipt.aspx.designer.cs" />
     <Compile Include="ReceiptDetail.aspx.designer.cs" />
+    <Compile Include="ReceiptVerification.aspx.designer.cs" />
     <Compile Include="Customers.aspx.designer.cs" />
     <Compile Include="Reports.aspx.designer.cs" />
     <Compile Include="AuditLogs.aspx.designer.cs" />
@@ -79,6 +86,7 @@
     <Content Include="NewReceipt.aspx" />
     <Content Include="ReceiptDetail.aspx" />
     <Content Include="ReceiptPdf.aspx" />
+    <Content Include="ReceiptVerification.aspx" />
     <Content Include="Customers.aspx" />
     <Content Include="Reports.aspx" />
     <Content Include="AuditLogs.aspx" />
@@ -88,6 +96,7 @@
     <Content Include="Styles\site.css" />
     <Content Include="Web.config" />
     <Content Include="Secrets.config.example" />
+    <None Include="packages.config" />
     <Content Include="Peth.xlsx" />
     <Content Include="Mandai Ota &amp; Gale Data.xlsx" />
   </ItemGroup>

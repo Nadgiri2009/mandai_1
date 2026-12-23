@@ -62,6 +62,9 @@ namespace MandaiSystem
                 return;
             }
             bool isPheriParvana = Security.IsPheriParvanaType(typeName);
+            ReceiptVerificationService.IssuedToken verification =
+                ReceiptVerificationService.Create(ReceiptId, Request.Url);
+            ltVerificationQr.Text = verification.QrMarkup();
             AuditLogger.Write(Context, "VIEW", "Receipt", ReceiptId.ToString(),
                 "Receipt details viewed.",
                 null,
@@ -87,7 +90,11 @@ namespace MandaiSystem
                 AppendReceiptRow(details, "Zone", zoneName);
             AppendReceiptRow(details, "Collected by", Convert.ToString(r["EmployeeName"]));
             if (!isPheriParvana)
-                AppendReceiptRow(details, "OTA/Gale", Convert.ToString(r["OtaGaleNo"]));
+                AppendReceiptRow(details,
+                    string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase)
+                        ? "Hawker/Property"
+                        : "OTA/Gale",
+                    Convert.ToString(r["OtaGaleNo"]));
             AppendReceiptRow(details, "Date", Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"));
 
             if (isPheriParvana)
@@ -103,8 +110,13 @@ namespace MandaiSystem
             if (Convert.ToDecimal(r["PreviousPendingAmount"]) > 0m)
                 AppendAmountRow(details, "Previous outstanding", r["PreviousPendingAmount"]);
             AppendAmountRow(details, "Base amount", r["BaseAmount"]);
-            AppendAmountRow(details, "CGST", r["CGSTAmount"]);
-            AppendAmountRow(details, "SGST", r["SGSTAmount"]);
+            if (string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase))
+                details.Append("<div class=\"receipt-amount-line\"><span>GST</span><strong>Not applicable</strong></div>");
+            else
+            {
+                AppendAmountRow(details, "CGST", r["CGSTAmount"]);
+                AppendAmountRow(details, "SGST", r["SGSTAmount"]);
+            }
             AppendAmountRow(details, "Parvana fee", r["ParvanaFeeAmount"]);
             AppendAmountRow(details, "Current amount", r["CurrentAmount"]);
             details.Append("<div class=\"receipt-total\"><span>Total amount</span><strong>&#8377;")
