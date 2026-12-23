@@ -66,6 +66,11 @@ This project uses one classic ASP.NET Web Forms application:
    views enrich Gale rows only on an exact PTN match and Ota rows only on an
    exact PTN plus Ota-number match against the imported Mandai customer master;
    missing or ambiguous matches are shown without guessing or merging records.
+   Receipt PTN lookups also read the latest committed Market-2 batch directly
+   from the existing import-staging tables for the selected Gale/Ota type; this
+   does not copy rows into another table. If a PTN identifies multiple property
+   numbers, the receipt form requests review instead of choosing one. Market-2
+   financial columns remain source-only and never determine receipt amounts.
 
 The configured `MandaiSystemDb` has already received the Peth/Gale/Ota schema
 migration and the three approved initial workbook imports. For any other

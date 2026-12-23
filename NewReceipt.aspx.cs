@@ -66,6 +66,7 @@ namespace MandaiSystem
         protected void Page_Load(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            btnCreate.Enabled = true;
             if (!IsPostBack)
             {
                 txtEmployee.Text = Security.CurrentName();
@@ -338,7 +339,11 @@ namespace MandaiSystem
                 object configuredFee = Database.Scalar(
                     "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
                 if (configuredFee == null || configuredFee == DBNull.Value)
-                    throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
+                {
+                    ShowOtaGaleFeeConfigurationMessage();
+                    UpdateFinancialSummaryCurrentAmount(0m);
+                    return;
+                }
                 parvana = Convert.ToDecimal(configuredFee);
             }
             else if (key == "receipt" || key == "pheri parvana" || key == "feri parvana")
@@ -391,6 +396,16 @@ namespace MandaiSystem
                 calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana,
                 cgst, sgst, parvana, total, cgstLabel, sgstLabel);
             UpdateFinancialSummaryCurrentAmount(total);
+        }
+
+        void ShowOtaGaleFeeConfigurationMessage()
+        {
+            const string message = "The OTA/Gale Parvana fee is not configured. Ask an administrator to enter the approved fee in Master > OTA/Gale Parvana Fee before creating this receipt.";
+            lblMessage.CssClass = "error";
+            lblMessage.Text = message;
+            ltBreakdown.Text = "<span class=\"error\" role=\"alert\">" +
+                System.Web.HttpUtility.HtmlEncode(message) + "</span>";
+            btnCreate.Enabled = false;
         }
 
         protected void txtCustomerPtn_TextChanged(object sender, EventArgs e)
@@ -529,6 +544,7 @@ namespace MandaiSystem
 
             var customerIds = new HashSet<string>(StringComparer.Ordinal);
             var propertyIds = new HashSet<string>(StringComparer.Ordinal);
+            var identificationNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (DataRow row in candidates)
             {
                 int? customerId = DbInt(row["CustomerId"]);
@@ -537,8 +553,17 @@ namespace MandaiSystem
                     customerIds.Add(customerId.Value.ToString(CultureInfo.InvariantCulture));
                 if (propertyId.HasValue)
                     propertyIds.Add(propertyId.Value.ToString(CultureInfo.InvariantCulture));
+                if (!string.IsNullOrEmpty(numberColumn))
+                {
+                    string number = DbText(row[numberColumn]);
+                    if (string.IsNullOrWhiteSpace(number))
+                        number = DbText(row["PropertyNumber"]);
+                    if (!string.IsNullOrWhiteSpace(number))
+                        identificationNumbers.Add(number);
+                }
             }
-            if (customerIds.Count > 1 || propertyIds.Count > 1)
+            if (customerIds.Count > 1 || propertyIds.Count > 1 ||
+                identificationNumbers.Count > 1)
                 return null;
 
             DataRow best = null;
@@ -549,6 +574,9 @@ namespace MandaiSystem
                 if (DbInt(row["CustomerId"]).HasValue) score += 4;
                 if (DbInt(row["PropertyId"]).HasValue) score += 8;
                 if (DbInt(row["CustomerMasterId"]) == 0) score += 2;
+                if (matches.Columns.Contains("IsMarket2") &&
+                    row["IsMarket2"] != DBNull.Value &&
+                    Convert.ToBoolean(row["IsMarket2"])) score += 4;
                 if (!string.IsNullOrWhiteSpace(DbText(row["MobileNumber"]))) score++;
                 if (!string.IsNullOrWhiteSpace(DbText(row["BusinessType"]))) score++;
                 if (!string.IsNullOrWhiteSpace(DbText(row["FirstNameMr"])) ||
@@ -685,6 +713,110 @@ namespace MandaiSystem
                          OR (@SearchType='Name' AND c.FullName LIKE @Like)
                       ORDER BY c.CustomerId,pd.PropertyId",
                     CustomerSearchParameters(search, like, searchType, marketId)), true, MissingSchemaAction.Add);
+            }
+
+            string sourceType = ddlType.SelectedItem == null
+                ? ""
+                : ddlType.SelectedItem.Text.Trim();
+            if (searchType == "PTN" &&
+                (sourceType.Equals("Gale", StringComparison.OrdinalIgnoreCase) ||
+                 sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase)))
+            {
+                results.Merge(Database.Table(
+                    @";WITH LatestMarket2Batch AS
+                      (
+                          SELECT TOP 1 h.BatchId
+                          FROM dbo.MasterImportHistory h
+                          INNER JOIN dbo.ExcelImportBatch b
+                            ON b.BatchId=h.BatchId AND b.Status='Imported'
+                          WHERE h.MasterType='Market2' AND h.Status='Committed'
+                          ORDER BY h.ImportId DESC
+                      ),
+                      Market2Rows AS
+                      (
+                          SELECT JSON_VALUE(s.RecordJson,'$.RecordKind') AS SourceType,
+                                 NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.PTNNumber'))),'') AS PTNNumber,
+                                 NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.GalaOteNumber'))),'') AS GalaOteNumber,
+                                 NULLIF(JSON_VALUE(s.RecordJson,'$.FirstNameMr'),'') AS FirstNameMr,
+                                 NULLIF(JSON_VALUE(s.RecordJson,'$.MiddleNameMr'),'') AS MiddleNameMr,
+                                 NULLIF(JSON_VALUE(s.RecordJson,'$.LastNameMr'),'') AS LastNameMr,
+                                 NULLIF(JSON_VALUE(s.RecordJson,'$.BusinessType'),'') AS BusinessType
+                          FROM dbo.ExcelImportStaging s
+                          INNER JOIN LatestMarket2Batch b ON b.BatchId=s.BatchId
+                          WHERE s.IsValid=1 AND s.IsImported=1
+                      )
+                      SELECT TOP 20 CAST(0 AS INT) AS CustomerMasterId,
+                             CASE
+                                 WHEN mapping.HasConflict=1 THEN CAST(NULL AS INT)
+                                 WHEN property.MatchCount=1 AND property.CustomerId IS NOT NULL
+                                     THEN property.CustomerId
+                                 WHEN identityMatch.MatchCount=1 THEN identityMatch.CustomerId
+                                 ELSE CAST(NULL AS INT)
+                             END AS CustomerId,
+                             CASE WHEN mapping.HasConflict=0 AND property.MatchCount=1
+                                  THEN property.PropertyId ELSE CAST(NULL AS INT) END AS PropertyId,
+                             r.SourceType,r.PTNNumber,
+                             CASE WHEN r.SourceType='Gale'
+                                  THEN COALESCE(r.GalaOteNumber,master.GaleOtaNumber) END AS GaleNumber,
+                             CASE WHEN r.SourceType='Ota'
+                                  THEN COALESCE(r.GalaOteNumber,master.GaleOtaNumber) END AS OtaNumber,
+                             COALESCE(r.FirstNameMr,master.FirstNameMr) AS FirstNameMr,
+                             COALESCE(r.MiddleNameMr,master.MiddleNameMr) AS MiddleNameMr,
+                             COALESCE(r.LastNameMr,master.LastNameMr) AS LastNameMr,
+                             COALESCE(r.BusinessType,master.BusinessType) AS BusinessType,
+                             c.MobileNumber,c.FullName,
+                             COALESCE(property.OtaGaleNo,r.GalaOteNumber,master.GaleOtaNumber) AS PropertyNumber,
+                             CAST(1 AS BIT) AS IsMarket2
+                      FROM Market2Rows r
+                      OUTER APPLY
+                      (
+                          SELECT TOP 1 gm.GaleOtaNumber,gm.FirstNameMr,gm.MiddleNameMr,
+                                       gm.LastNameMr,gm.BusinessType
+                          FROM dbo.GaleOtaCustomerMaster gm
+                          WHERE gm.IsActive=1 AND gm.SourceType=r.SourceType
+                            AND ((r.SourceType='Gale' AND gm.PTNNumber=r.PTNNumber)
+                                 OR (r.SourceType='Ota' AND gm.PTNNumber=r.PTNNumber
+                                     AND NULLIF(gm.GaleOtaNumber,N'')=r.GalaOteNumber))
+                          ORDER BY gm.CustomerMasterId DESC
+                      ) master
+                      OUTER APPLY
+                      (
+                          SELECT COUNT(*) AS MatchCount,MIN(i.CustomerId) AS CustomerId
+                          FROM dbo.Mandai i
+                          WHERE i.RecordType='CustomerIdentity' AND i.IsActive=1
+                            AND i.PtnNumber=r.PTNNumber
+                      ) identityMatch
+                      OUTER APPLY
+                      (
+                          SELECT COUNT(*) AS MatchCount,MIN(pd.PropertyId) AS PropertyId,
+                                 MIN(pd.CustomerId) AS CustomerId,MIN(pd.OtaGaleNo) AS OtaGaleNo
+                          FROM dbo.PropertyDetails pd
+                          WHERE @MarketId IS NOT NULL AND pd.MarketId=@MarketId
+                            AND pd.OtaGaleNo=COALESCE(r.GalaOteNumber,master.GaleOtaNumber)
+                      ) property
+                      CROSS APPLY
+                      (
+                          SELECT CONVERT(BIT,CASE
+                              WHEN identityMatch.MatchCount=1 AND property.MatchCount=1
+                               AND identityMatch.CustomerId IS NOT NULL
+                               AND property.CustomerId IS NOT NULL
+                               AND identityMatch.CustomerId<>property.CustomerId
+                              THEN 1 ELSE 0 END) AS HasConflict
+                      ) mapping
+                      LEFT JOIN dbo.Customers c
+                        ON c.CustomerId=CASE
+                            WHEN mapping.HasConflict=1 THEN CAST(NULL AS INT)
+                            WHEN property.MatchCount=1 AND property.CustomerId IS NOT NULL
+                                THEN property.CustomerId
+                            WHEN identityMatch.MatchCount=1 THEN identityMatch.CustomerId
+                            ELSE CAST(NULL AS INT)
+                        END
+                      WHERE r.SourceType=@SourceType AND r.PTNNumber=@Search
+                      ORDER BY r.GalaOteNumber",
+                    new SqlParameter("@Search", SqlDbType.NVarChar, 150) { Value = search },
+                    new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId },
+                    new SqlParameter("@SourceType", SqlDbType.VarChar, 10) { Value = sourceType }),
+                    true, MissingSchemaAction.Add);
             }
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1059,7 +1191,10 @@ namespace MandaiSystem
                 object configuredFee = Database.Scalar(
                     "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
                 if (configuredFee == null || configuredFee == DBNull.Value)
-                    throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
+                {
+                    ShowOtaGaleFeeConfigurationMessage();
+                    return;
+                }
                 parvana = Convert.ToDecimal(configuredFee);
             }
             else if (isPheriParvana)
