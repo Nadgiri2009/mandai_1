@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Xml.Linq;
+using System.Web.Script.Serialization;
 
 public static class ExcelMasterService
 {
@@ -66,6 +67,258 @@ public static class ExcelMasterService
         public int InvalidCount { get { return Rows.Count(r => !r.Valid); } }
         public int DuplicateCount { get { return Rows.Count(r => r.Duplicate); } }
         public int ReviewCount { get { return Rows.Count(r => r.NeedsReview || r.Duplicate); } }
+    }
+
+    public sealed class Market2PreviewRow
+    {
+        public string SourceSheet { get; set; }
+        public string RecordKind { get; set; }
+        public int ExcelRow { get; set; }
+        public string SourceId { get; set; }
+        public string SrNo { get; set; }
+        public string MandaiCode { get; set; }
+        public string GalaOteNumber { get; set; }
+        public string PTNNumber { get; set; }
+        public string FirstNameMr { get; set; }
+        public string MiddleNameMr { get; set; }
+        public string LastNameMr { get; set; }
+        public string BusinessType { get; set; }
+        public decimal? MonthlyRent { get; set; }
+        public decimal? PreviousRent { get; set; }
+        public decimal? PreviousCst { get; set; }
+        public decimal? PreviousGst { get; set; }
+        public decimal? PreviousParvanaFee { get; set; }
+        public decimal? PreviousSevakar { get; set; }
+        public decimal? PreviousTotal { get; set; }
+        public decimal? CurrentRent { get; set; }
+        public decimal? CurrentCst { get; set; }
+        public decimal? CurrentGst { get; set; }
+        public decimal? CurrentParvanaFee { get; set; }
+        public decimal? CurrentSevakar { get; set; }
+        public decimal? CurrentTotal { get; set; }
+        public decimal? GalaArea { get; set; }
+        public string GalaAreaUnit { get; set; }
+        public string RawDataJson { get; set; }
+        public int? MatchedCustomerMasterId { get; set; }
+        public string MandaiMatchStatus { get; set; }
+        public string MatchedFirstNameMr { get; set; }
+        public string MatchedMiddleNameMr { get; set; }
+        public string MatchedLastNameMr { get; set; }
+        public string MatchedBusinessType { get; set; }
+        public bool Valid { get; set; }
+        public string Warnings { get; set; }
+    }
+
+    public sealed class Market2Preview
+    {
+        public List<Market2PreviewRow> Rows = new List<Market2PreviewRow>();
+        public int TotalCount { get { return Rows.Count; } }
+        public int ValidCount { get { return Rows.Count(r => r.Valid); } }
+        public int InvalidCount { get { return Rows.Count(r => !r.Valid); } }
+        public int TypedCount { get { return Rows.Count(r => r.RecordKind != "Raw" && r.RecordKind != "LegacyReceipt"); } }
+        public int RawCount { get { return Rows.Count(r => r.RecordKind == "Raw" || r.RecordKind == "LegacyReceipt"); } }
+        public int WarningCount { get { return Rows.Count(r => !string.IsNullOrWhiteSpace(r.Warnings)); } }
+        public int GalaCount { get { return Rows.Count(r => r.RecordKind == "Gale"); } }
+        public int OtaCount { get { return Rows.Count(r => r.RecordKind == "Ota"); } }
+        public int KhulijagaCount { get { return Rows.Count(r => r.RecordKind == "Khulijaga"); } }
+        public int MandaiMatchedCount { get { return Rows.Count(r => r.MandaiMatchStatus == "Matched"); } }
+        public int MandaiAmbiguousCount { get { return Rows.Count(r => r.MandaiMatchStatus == "Ambiguous match"); } }
+    }
+
+    static readonly string[] Market2GalaHeaders =
+    {
+        "Id", "Sr_No", "Mandai_Code", "Gala_Ote_Number", "PTN_No",
+        "First_Name_Marathi", "Middle_Name_Marathi", "Last_Name_Marathi", "Business_Type",
+        "Monthly_Rent", "Magil_Rent", "Magil_CST", "Magil_GST", "Magil_Parvana_Fee",
+        "MagilSevakar", "Magil_Total", "Chalu_Rent", "Chalu_CST", "Chalu_GST",
+        "Chalu_Parvana_Fee", "Chalu_Sevakar", "Chalu_Total", "Gala_Area", "Gala_Area_Unit"
+    };
+
+    static readonly string[] Market2OteHeaders =
+    {
+        "Id", "Sr_No", "Mandai_Code", "Gala_Ote_Number", "PTN_No",
+        "First_Name_Marathi", "Middle_Name_Marathi", "Last_Name_Marathi", "Business_Type",
+        "Monthly_Rent", "Magil_Rent", "Magil_CST", "Magil_GST", "Magil_Parvana_Fee",
+        "MagilSevakar", "Magil_Total", "Chalu_Rent", "Chalu_CST", "Chalu_GST",
+        "Chalu_Parvana_Fee", "Chalu_Sevakar", "Chalu_Total"
+    };
+
+    static readonly string[] Market2KhulijagaHeaders =
+    {
+        "Id", "Sr_No", "Mandai_Code", "Gala_Ote_Number", "PTN_No",
+        "First_Name_Marathi", "Middle_Name_Marathi", "Last_Name_Marathi",
+        "Monthly_Rent", "Magil_Rent", "Magil_CST", "Magil_GST", "Magil_Parvana_Fee",
+        "MagilSevakar", "Magil_Total", "Chalu_Rent", "Chalu_CST", "Chalu_GST",
+        "Chalu_Parvana_Fee", "Chalu_Sevakar", "Chalu_Total"
+    };
+
+    public static Market2Preview PreviewMarket2(Stream stream)
+    {
+        var preview = new Market2Preview();
+        var sheets = ReadWorkbook(stream);
+        var gala = sheets.FirstOrDefault(s => s.Name.Equals("Gala", StringComparison.OrdinalIgnoreCase));
+        var ote = sheets.FirstOrDefault(s => s.Name.Equals("Ote", StringComparison.OrdinalIgnoreCase));
+        var khulijaga = sheets.FirstOrDefault(s => s.Name.Equals("Khulijaga", StringComparison.OrdinalIgnoreCase));
+        if (gala == null || ote == null || khulijaga == null)
+            throw new InvalidDataException("Market-2 workbook must contain Gala, Ote, and Khulijaga worksheets.");
+
+        AddMarket2Sheet(preview, gala, "Gale", Market2GalaHeaders);
+        AddMarket2Sheet(preview, ote, "Ota", Market2OteHeaders);
+        AddMarket2Sheet(preview, khulijaga, "Khulijaga", Market2KhulijagaHeaders);
+
+        foreach (var sheet in sheets)
+        {
+            if (sheet == gala || sheet == ote || sheet == khulijaga)
+                continue;
+
+            bool hasHeader = sheet.Name.Equals("Receipt", StringComparison.OrdinalIgnoreCase);
+            foreach (var row in sheet.Rows)
+            {
+                if (hasHeader && row.ExcelRowIndex == 1)
+                    continue;
+                if (!HasMarket2CellData(row))
+                    continue;
+
+                preview.Rows.Add(new Market2PreviewRow
+                {
+                    SourceSheet = sheet.Name,
+                    RecordKind = hasHeader ? "LegacyReceipt" : "Raw",
+                    ExcelRow = row.ExcelRowIndex,
+                    RawDataJson = SerializeRawRow(row, null),
+                    Valid = true
+                });
+            }
+        }
+        return preview;
+    }
+
+    static void AddMarket2Sheet(Market2Preview preview, SheetData sheet,
+        string recordKind, string[] requiredHeaders)
+    {
+        var headers = GetHeaderMap(sheet);
+        foreach (string required in requiredHeaders)
+            if (!headers.ContainsKey(required))
+                throw new InvalidDataException(sheet.Name + " worksheet is missing the " + required + " column.");
+
+        foreach (var row in sheet.Rows.Skip(1))
+        {
+            if (!HasMarket2CellData(row))
+                continue;
+
+            var warnings = new List<string>();
+            var item = new Market2PreviewRow
+            {
+                SourceSheet = sheet.Name,
+                RecordKind = recordKind,
+                ExcelRow = row.ExcelRowIndex,
+                SourceId = Market2Text(row, headers, "Id"),
+                SrNo = Market2Text(row, headers, "Sr_No"),
+                MandaiCode = Market2Text(row, headers, "Mandai_Code"),
+                GalaOteNumber = Market2Text(row, headers, "Gala_Ote_Number"),
+                PTNNumber = Market2Text(row, headers, "PTN_No"),
+                FirstNameMr = Market2Text(row, headers, "First_Name_Marathi"),
+                MiddleNameMr = Market2Text(row, headers, "Middle_Name_Marathi"),
+                LastNameMr = Market2Text(row, headers, "Last_Name_Marathi"),
+                BusinessType = Market2Text(row, headers, "Business_Type"),
+                MonthlyRent = Market2Decimal(row, headers, "Monthly_Rent", warnings),
+                PreviousRent = Market2Decimal(row, headers, "Magil_Rent", warnings),
+                PreviousCst = Market2Decimal(row, headers, "Magil_CST", warnings),
+                PreviousGst = Market2Decimal(row, headers, "Magil_GST", warnings),
+                PreviousParvanaFee = Market2Decimal(row, headers, "Magil_Parvana_Fee", warnings),
+                PreviousSevakar = Market2Decimal(row, headers, "MagilSevakar", warnings),
+                PreviousTotal = Market2Decimal(row, headers, "Magil_Total", warnings),
+                CurrentRent = Market2Decimal(row, headers, "Chalu_Rent", warnings),
+                CurrentCst = Market2Decimal(row, headers, "Chalu_CST", warnings),
+                CurrentGst = Market2Decimal(row, headers, "Chalu_GST", warnings),
+                CurrentParvanaFee = Market2Decimal(row, headers, "Chalu_Parvana_Fee", warnings),
+                CurrentSevakar = Market2Decimal(row, headers, "Chalu_Sevakar", warnings),
+                CurrentTotal = Market2Decimal(row, headers, "Chalu_Total", warnings),
+                GalaArea = Market2Decimal(row, headers, "Gala_Area", warnings),
+                GalaAreaUnit = Market2Text(row, headers, "Gala_Area_Unit"),
+                RawDataJson = SerializeRawRow(row, headers),
+                Valid = true,
+                Warnings = string.Join("; ", warnings.Distinct())
+            };
+            preview.Rows.Add(item);
+        }
+    }
+
+    static Dictionary<string, int> GetHeaderMap(SheetData sheet)
+    {
+        if (sheet.Rows.Count == 0)
+            throw new InvalidDataException(sheet.Name + " worksheet is empty.");
+        var headers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cell in sheet.Rows[0].Values)
+        {
+            string header = Trim(cell.Value);
+            if (header.Length == 0)
+                continue;
+            if (headers.ContainsKey(header))
+                throw new InvalidDataException(sheet.Name + " worksheet contains a duplicate " + header + " column.");
+            headers.Add(header, cell.Key);
+        }
+        return headers;
+    }
+
+    static string Market2Text(ExcelRow row, Dictionary<string, int> headers, string header)
+    {
+        int column;
+        if (!headers.TryGetValue(header, out column))
+            return null;
+        string value = Trim(Get(row, column));
+        if (value.Length == 0)
+            return null;
+        if (header == "Id" || header == "Sr_No" || header == "Mandai_Code" ||
+            header == "Gala_Ote_Number" || header == "PTN_No")
+            return NormalizeExcelIdentifier(value);
+        return value;
+    }
+
+    static decimal? Market2Decimal(ExcelRow row, Dictionary<string, int> headers,
+        string header, List<string> warnings)
+    {
+        int column;
+        if (!headers.TryGetValue(header, out column))
+            return null;
+        string value = Trim(Get(row, column));
+        if (value.Length == 0)
+            return null;
+        decimal parsed;
+        if (decimal.TryParse(value, System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out parsed))
+            return parsed;
+        warnings.Add(header + " is not numeric; the original value is preserved in source data.");
+        return null;
+    }
+
+    static bool HasMarket2CellData(ExcelRow row)
+    {
+        return row.Values.Any(cell => !string.IsNullOrWhiteSpace(cell.Value)) ||
+            row.Formulas.Any(cell => !string.IsNullOrWhiteSpace(cell.Value));
+    }
+
+    static string SerializeRawRow(ExcelRow row, Dictionary<string, int> headers)
+    {
+        var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        var columns = row.Values.Keys.Concat(row.Formulas.Keys).Distinct().OrderBy(column => column);
+        foreach (int column in columns)
+        {
+            string name = ColumnName(column);
+            if (headers != null)
+            {
+                var header = headers.FirstOrDefault(item => item.Value == column);
+                if (!string.IsNullOrWhiteSpace(header.Key))
+                    name = header.Key;
+            }
+            string value = Get(row, column);
+            string formula;
+            var cell = new Dictionary<string, string>();
+            cell["value"] = value;
+            if (row.Formulas.TryGetValue(column, out formula))
+                cell["formula"] = formula;
+            values[name] = cell;
+        }
+        return new JavaScriptSerializer().Serialize(values);
     }
 
     public static PethPreview PreviewPeth(Stream stream)
@@ -375,6 +628,7 @@ public static class ExcelMasterService
     {
         public int ExcelRowIndex;
         public Dictionary<int, string> Values = new Dictionary<int, string>();
+        public Dictionary<int, string> Formulas = new Dictionary<int, string>();
     }
 
     private static List<SheetData> ReadWorkbook(Stream stream)
@@ -437,6 +691,9 @@ public static class ExcelMasterService
                         string reference = (string)cell.Attribute("r");
                         int column = ColumnIndex(reference);
                         if (column < 0) continue;
+                        var formulaElement = cell.Element(main + "f");
+                        if (formulaElement != null)
+                            excelRow.Formulas[column] = (string)formulaElement ?? "";
                         string type = (string)cell.Attribute("t");
                         string value;
                         if (type == "inlineStr")

@@ -25,7 +25,10 @@ This project uses one classic ASP.NET Web Forms application:
    `database/otp_sms_rate_limit.sql` to add OTP request tracking to an existing
    database. Run
    `database/audit_log_enhancements.sql` to add audit metadata and enforce
-   append-only audit entries.
+   append-only audit entries. To enable the Market-2 source-data import and
+   backend browsing/export, run `database/market2_master.sql` after
+   `database/peth_gale_ota_masters.sql`. This is an additive migration for
+   `MandaiSystemDb`; do not run it against a different database.
 4. Copy `ConnectionStrings.config.example` to `ConnectionStrings.config` beside
    `Web.config` and set the SQL Server connection string there.
    `ConnectionStrings.config` is excluded from source control; create it from
@@ -48,8 +51,14 @@ This project uses one classic ASP.NET Web Forms application:
 9. Sign in as an Admin or SuperAdmin, open Master Management, preview the supplied
    `Peth.xlsx` import and commit after review. Import the Gale and Ota sheets
    separately from `Mandai Ota & Gale Data.xlsx`; each import has its own preview
-   and confirmation. Importing the workbooks is an administrator action and is
-   not performed automatically by the migration.
+   and confirmation. After applying `database/market2_master.sql`, select
+   Market-2 Workbook Data and preview/confirm `Market-2-04-11-2025.xlsx`.
+   Importing the workbooks is an administrator action and is not performed
+   automatically by the migration. Market-2 financial values are stored as
+   source data only and do not alter receipt calculations. Preview and browse
+   views enrich Gale rows only on an exact PTN match and Ota rows only on an
+   exact PTN plus Ota-number match against the imported Mandai customer master;
+   missing or ambiguous matches are shown without guessing or merging records.
 
 The configured `MandaiSystemDb` has already received the Peth/Gale/Ota schema
 migration and the three approved initial workbook imports. For any other

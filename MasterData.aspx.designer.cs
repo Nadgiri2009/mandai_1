@@ -47,6 +47,18 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.Button btnSearchCustomer;
         protected System.Web.UI.WebControls.Label lblCustomerPageInfo;
         protected System.Web.UI.WebControls.GridView gvCustomers;
+        protected System.Web.UI.WebControls.Panel pnlMarket2;
+        protected System.Web.UI.WebControls.FileUpload fuMarket2;
+        protected System.Web.UI.WebControls.Button btnPreviewMarket2;
+        protected System.Web.UI.WebControls.Label lblMarket2Preview;
+        protected System.Web.UI.WebControls.GridView gvMarket2Preview;
+        protected System.Web.UI.WebControls.Button btnCommitMarket2;
+        protected System.Web.UI.WebControls.Button btnCancelMarket2;
+        protected System.Web.UI.WebControls.TextBox txtMarket2Search;
+        protected System.Web.UI.WebControls.Button btnSearchMarket2;
+        protected System.Web.UI.WebControls.Button btnExportMarket2;
+        protected System.Web.UI.WebControls.Label lblMarket2PageInfo;
+        protected System.Web.UI.WebControls.GridView gvMarket2Records;
         protected System.Web.UI.WebControls.Panel pnlZones;
         protected System.Web.UI.WebControls.TextBox txtZoneCode;
         protected System.Web.UI.WebControls.TextBox txtZoneName;

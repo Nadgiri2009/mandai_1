@@ -2,6 +2,8 @@
 
 **Status:** Baseline inspection completed; consolidation migration not executed.
 
+The selected design target is now 27 logical tables; see [DATABASE_27_TABLE_TARGET.md](./DATABASE_27_TABLE_TARGET.md). That is a proposal only. No migration has been approved or applied.
+
 ## Read-only baseline results
 
 - Database: `MandaiSystemDb` on `LENOVO\SQLEXPRESS02` (connection configured through `localhost\SQLEXPRESS02`).
@@ -27,6 +29,7 @@
 | Financial totals / payment history reconciliation | Not migrated | Payment tables have distinct statuses/grains; establish verified payment semantics before comparing sums. |
 | Application compatibility / role matrix | Not run | Requires a restored test database, updated code, and all authorized roles/clients. |
 | Full backup and restore rehearsal | Not run | Required before any approved DDL. |
+| 27-table schema and source-key mapping | Proposed only | Typed consolidations are not implemented or validated; external mobile/API consumers remain unavailable for inspection. |
 
 ## Required post-migration checks
 
@@ -37,6 +40,7 @@
 5. Reconcile receipts, payments, reversals, pending gateway orders, settlements, annual permit payments, and receipt numbering separately. Do not equate attempted/pending payment amounts with collections.
 6. Run targeted application tests for login/audit, customer lookup, Peth/Zone masters, receipt creation and printing/PDF, Ota/Gale and Pheri Parvana calculations, partial/full payments, SMS, payment gateway callbacks, reports, and any mobile APIs.
 7. Verify current Hawker/QR code against its separate migration before deployment; `ReceiptVerificationTokens` is not in the live database yet.
+8. For the proposed typed tables, validate row-kind constraints, source-key uniqueness, OTP hash-version behavior, payment-kind totals, and effective-date selection separately; do not treat merged-table row counts as financial totals.
 
 No test in this report authorizes production changes. No production data was modified.
 

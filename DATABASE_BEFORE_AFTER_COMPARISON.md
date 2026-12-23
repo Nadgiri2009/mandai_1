@@ -1,4 +1,6 @@
-# MandaiSystemDb Before / After Comparison
+# MandaiSystemDb Before / After Comparison — Superseded Initial Proposal
+
+> **Current proposal:** See [DATABASE_27_TABLE_TARGET.md](./DATABASE_27_TABLE_TARGET.md) for the updated 54-to-27 mapping. This file records the prior conservative 54-to-51 comparison only; it is not the selected target.
 
 **Baseline:** Read-only live catalog on 2026-12-23.  
 **No migration has been applied.**

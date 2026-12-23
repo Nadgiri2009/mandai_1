@@ -4,6 +4,7 @@ using System.Data;
 using System.Data.SqlClient;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Web;
 using System.Web.UI.WebControls;
 
@@ -15,6 +16,9 @@ namespace MandaiSystem
         const string PethPreviewFileNameSession = "MasterData.PethPreviewFileName";
         const string CustomerPreviewSession = "MasterData.CustomerPreview";
         const string CustomerPreviewFileNameSession = "MasterData.CustomerPreviewFileName";
+        const string Market2PreviewSession = "MasterData.Market2Preview";
+        const string Market2PreviewFileNameSession = "MasterData.Market2PreviewFileName";
+        const string Market2SourceHashSession = "MasterData.Market2SourceHash";
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -29,12 +33,14 @@ namespace MandaiSystem
             if (!IsPostBack)
             {
                 string section = Request.QueryString["section"];
-                if (section == "Gale" || section == "Ota" || section == "Zone")
+                if (section == "Gale" || section == "Ota" || section == "Market2" || section == "Zone")
                     ddlSection.SelectedValue = section;
                 else ddlSection.SelectedValue = "Peth";
                 ShowSection();
                 LoadPeth();
                 LoadCustomers();
+                if (ddlSection.SelectedValue == "Market2")
+                    LoadMarket2Records();
                 LoadZones();
             }
         }
@@ -48,8 +54,11 @@ namespace MandaiSystem
             lblCustomerPreview.Text = "";
             btnCommitCustomer.Visible = false;
             btnCancelCustomer.Visible = false;
+            ClearMarket2Preview();
             ShowSection();
             LoadCustomers();
+            if (ddlSection.SelectedValue == "Market2")
+                LoadMarket2Records();
         }
 
         void ShowSection()
@@ -57,6 +66,7 @@ namespace MandaiSystem
             string section = ddlSection.SelectedValue;
             pnlPeth.Visible = section == "Peth";
             pnlCustomers.Visible = section == "Gale" || section == "Ota";
+            pnlMarket2.Visible = section == "Market2";
             pnlZones.Visible = section == "Zone";
             pnlCustomerOtaNumber.Visible = section == "Ota";
             ltCustomerTitle.Text = section == "Ota"
@@ -494,6 +504,340 @@ namespace MandaiSystem
             btnCancelCustomer.Visible = false;
         }
 
+        protected void btnPreviewMarket2_Click(object sender, EventArgs e)
+        {
+            ClearMarket2Preview();
+            if (!fuMarket2.HasFile)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select a Market-2 .xlsx workbook.";
+                return;
+            }
+            if (!HasXlsxExtension(fuMarket2.PostedFile.FileName) || fuMarket2.PostedFile.ContentLength == 0)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select a non-empty .xlsx workbook.";
+                return;
+            }
+            PreviewMarket2(fuMarket2.PostedFile.FileName, fuMarket2.PostedFile.InputStream);
+        }
+
+        void PreviewMarket2(string fileName, Stream stream)
+        {
+            try
+            {
+                byte[] sourceHash;
+                using (var sha256 = SHA256.Create())
+                    sourceHash = sha256.ComputeHash(stream);
+                if (stream.CanSeek) stream.Position = 0;
+
+                var preview = ExcelMasterService.PreviewMarket2(stream);
+                EnrichMarket2Preview(preview);
+                Session[Market2PreviewSession] = preview;
+                Session[Market2PreviewFileNameSession] = Path.GetFileName(fileName);
+                Session[Market2SourceHashSession] = sourceHash;
+
+                var previewRows = preview.Rows
+                    .Where(row => !string.IsNullOrWhiteSpace(row.Warnings))
+                    .Concat(preview.Rows.Where(row => string.IsNullOrWhiteSpace(row.Warnings)).Take(20))
+                    .GroupBy(row => row.SourceSheet + ":" + row.ExcelRow)
+                    .Select(group => group.First())
+                    .ToList();
+                gvMarket2Preview.DataSource = previewRows;
+                gvMarket2Preview.DataBind();
+                lblMarket2Preview.CssClass = "success";
+                lblMarket2Preview.Text = "Workbook hash: " + BitConverter.ToString(sourceHash).Replace("-", "") +
+                    " | Total records: " + preview.TotalCount +
+                    " | Valid: " + preview.ValidCount +
+                    " | Invalid: " + preview.InvalidCount +
+                    " | Typed Gale/Ota/Khulijaga: " + preview.TypedCount +
+                    " | Raw/legacy rows: " + preview.RawCount +
+                    " | Rows with amount review notes: " + preview.WarningCount +
+                    " | Exact Mandai customer matches: " + preview.MandaiMatchedCount +
+                    " | Ambiguous Mandai matches: " + preview.MandaiAmbiguousCount +
+                    ". Preview shows rows with warnings plus up to 20 other records. Repeated identifiers are retained by source sheet and Excel row; they are not merged.";
+                btnCommitMarket2.Visible = preview.ValidCount > 0;
+                btnCancelMarket2.Visible = true;
+                AuditLogger.Write(Context, "IMPORT_PREVIEW", "Market2", null,
+                    "Market-2 Excel import preview created.",
+                    null,
+                    new Dictionary<string, object>
+                    {
+                        { "fileName", SafeImportFileName(fileName, "Market-2-04-11-2025.xlsx") },
+                        { "total", preview.TotalCount },
+                        { "valid", preview.ValidCount },
+                        { "invalid", preview.InvalidCount },
+                        { "typed", preview.TypedCount },
+                        { "raw", preview.RawCount },
+                        { "warnings", preview.WarningCount },
+                        { "sourceHash", BitConverter.ToString(sourceHash).Replace("-", "") }
+                    }, true, null);
+            }
+            catch (Exception ex)
+            {
+                ClearMarket2Preview();
+                AuditLogger.Write(Context, "IMPORT_PREVIEW_FAILED", "Market2", null,
+                    "Market-2 Excel import preview failed.", null,
+                    new Dictionary<string, object>
+                    {
+                        { "fileName", SafeImportFileName(fileName, "Market-2-04-11-2025.xlsx") }
+                    }, false, ex.Message);
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Could not read Market-2 Excel: " + ex.Message;
+            }
+        }
+
+        static void EnrichMarket2Preview(ExcelMasterService.Market2Preview preview)
+        {
+            var customers = Database.Table(
+                @"SELECT CustomerMasterId,SourceType,PTNNumber,GaleOtaNumber,
+                         FirstNameMr,MiddleNameMr,LastNameMr,BusinessType
+                  FROM dbo.GaleOtaCustomerMaster WHERE SourceType IN ('Gale','Ota')");
+            var customerGroups = customers.Rows.Cast<DataRow>()
+                .Where(row => !string.IsNullOrWhiteSpace(Convert.ToString(row["PTNNumber"])))
+                .Where(row => Convert.ToString(row["SourceType"]) != "Ota" ||
+                              !string.IsNullOrWhiteSpace(Convert.ToString(row["GaleOtaNumber"])))
+                .GroupBy(row => Market2MatchKey(
+                    Convert.ToString(row["SourceType"]),
+                    Convert.ToString(row["PTNNumber"]),
+                    Convert.ToString(row["GaleOtaNumber"])),
+                    StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.ToList(),
+                    StringComparer.OrdinalIgnoreCase);
+
+            foreach (var record in preview.Rows)
+            {
+                if (record.RecordKind != "Gale" && record.RecordKind != "Ota")
+                {
+                    record.MandaiMatchStatus = "Not applicable";
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(record.PTNNumber))
+                {
+                    record.MandaiMatchStatus = "Missing PTN";
+                    continue;
+                }
+                if (record.RecordKind == "Ota" && string.IsNullOrWhiteSpace(record.GalaOteNumber))
+                {
+                    record.MandaiMatchStatus = "Missing Ota number";
+                    continue;
+                }
+
+                List<DataRow> matches;
+                string key = Market2MatchKey(record.RecordKind, record.PTNNumber, record.GalaOteNumber);
+                if (!customerGroups.TryGetValue(key, out matches))
+                {
+                    record.MandaiMatchStatus = "No exact match";
+                    continue;
+                }
+                if (matches.Count != 1)
+                {
+                    record.MandaiMatchStatus = "Ambiguous match";
+                    continue;
+                }
+
+                DataRow customer = matches[0];
+                record.MatchedCustomerMasterId = Convert.ToInt32(customer["CustomerMasterId"]);
+                record.MatchedFirstNameMr = Convert.ToString(customer["FirstNameMr"]);
+                record.MatchedMiddleNameMr = Convert.ToString(customer["MiddleNameMr"]);
+                record.MatchedLastNameMr = Convert.ToString(customer["LastNameMr"]);
+                record.MatchedBusinessType = Convert.ToString(customer["BusinessType"]);
+                record.MandaiMatchStatus = "Matched";
+            }
+        }
+
+        static string Market2MatchKey(string sourceType, string ptnNumber, string galaOteNumber)
+        {
+            return sourceType + "\u001f" + (ptnNumber ?? "").Trim() + "\u001f" +
+                (sourceType == "Ota" ? (galaOteNumber ?? "").Trim() : "");
+        }
+
+        void ClearMarket2Preview()
+        {
+            Session.Remove(Market2PreviewSession);
+            Session.Remove(Market2PreviewFileNameSession);
+            Session.Remove(Market2SourceHashSession);
+            gvMarket2Preview.DataSource = null;
+            gvMarket2Preview.DataBind();
+            lblMarket2Preview.Text = "";
+            btnCommitMarket2.Visible = false;
+            btnCancelMarket2.Visible = false;
+        }
+
+        protected void btnCommitMarket2_Click(object sender, EventArgs e)
+        {
+            var preview = Session[Market2PreviewSession] as ExcelMasterService.Market2Preview;
+            var sourceHash = Session[Market2SourceHashSession] as byte[];
+            if (preview == null || sourceHash == null || sourceHash.Length != 32 || preview.ValidCount == 0)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Preview the Market-2 workbook again before importing.";
+                return;
+            }
+
+            long importId = 0;
+            string fileName = SafeImportFileName(
+                Convert.ToString(Session[Market2PreviewFileNameSession]), "Market-2-04-11-2025.xlsx");
+            string sourceHashHex = BitConverter.ToString(sourceHash).Replace("-", "");
+            try
+            {
+                using (var connection = Database.OpenConnection())
+                using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+                {
+                    using (var duplicateCheck = new SqlCommand(
+                        @"SELECT COUNT(*) FROM dbo.MasterImportHistory
+                          WHERE MasterType='Market2' AND Status='Committed' AND SourceHash=@Hash",
+                        connection, transaction))
+                    {
+                        duplicateCheck.Parameters.Add("@Hash", SqlDbType.Binary, 32).Value = sourceHash;
+                        if (Convert.ToInt32(duplicateCheck.ExecuteScalar()) > 0)
+                            throw new InvalidOperationException("This exact workbook has already been imported.");
+                    }
+
+                    using (var history = new SqlCommand(
+                        @"INSERT INTO dbo.MasterImportHistory
+                          (MasterType,FileName,ImportedBy,TotalCount,ValidCount,InvalidCount,DuplicateCount,
+                           InsertedCount,UpdatedCount,UnchangedCount,Status,ReportJson,SourceHash)
+                          VALUES('Market2',@FileName,@UserId,@Total,@Valid,@Invalid,0,
+                                 @Inserted,0,0,'Committed',@Report,@Hash);
+                          SELECT CAST(SCOPE_IDENTITY() AS BIGINT);",
+                        connection, transaction))
+                    {
+                        history.Parameters.Add("@FileName", SqlDbType.NVarChar, 260).Value = fileName;
+                        history.Parameters.Add("@UserId", SqlDbType.Int).Value = Security.CurrentUserId();
+                        history.Parameters.Add("@Total", SqlDbType.Int).Value = preview.TotalCount;
+                        history.Parameters.Add("@Valid", SqlDbType.Int).Value = preview.ValidCount;
+                        history.Parameters.Add("@Invalid", SqlDbType.Int).Value = preview.InvalidCount;
+                        history.Parameters.Add("@Inserted", SqlDbType.Int).Value = preview.ValidCount;
+                        history.Parameters.Add("@Report", SqlDbType.NVarChar, -1).Value =
+                            new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(
+                                new Dictionary<string, object>
+                                {
+                                    { "masterType", "Market2" },
+                                    { "typedRecords", preview.TypedCount },
+                                    { "rawRecords", preview.RawCount },
+                                    { "warningRecords", preview.WarningCount },
+                                    { "sourceHash", sourceHashHex }
+                                });
+                        history.Parameters.Add("@Hash", SqlDbType.Binary, 32).Value = sourceHash;
+                        importId = Convert.ToInt64(history.ExecuteScalar());
+                    }
+
+                    using (var bulkCopy = new SqlBulkCopy(
+                        connection, SqlBulkCopyOptions.CheckConstraints, transaction))
+                    using (var records = BuildMarket2DataTable(importId, preview.Rows.Where(row => row.Valid)))
+                    {
+                        bulkCopy.DestinationTableName = "dbo.Market2MasterRecords";
+                        foreach (DataColumn column in records.Columns)
+                            bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+                        bulkCopy.WriteToServer(records);
+                    }
+
+                    AuditLogger.Write(connection, transaction, Context, "IMPORT_CREATE",
+                        "Market2", importId.ToString(),
+                        "Market-2 Excel source records imported without changing receipt calculations.",
+                        null,
+                        new Dictionary<string, object>
+                        {
+                            { "importId", importId },
+                            { "fileName", fileName },
+                            { "recordCount", preview.ValidCount },
+                            { "sourceHash", sourceHashHex }
+                        }, true, null);
+                    transaction.Commit();
+                }
+
+                ClearMarket2Preview();
+                lblMarket2Preview.CssClass = "success";
+                lblMarket2Preview.Text = "Imported " + preview.ValidCount + " source rows (Import ID " +
+                    importId + "). Existing imports and receipt calculations were not changed.";
+                lblMessage.CssClass = "success";
+                lblMessage.Text = "Market-2 backend data import completed.";
+                gvMarket2Records.PageIndex = 0;
+                LoadMarket2Records();
+            }
+            catch (Exception ex)
+            {
+                AuditLogger.Write(Context, "IMPORT_FAILED", "Market2", importId == 0 ? null : importId.ToString(),
+                    "Market-2 Excel import failed.", null,
+                    new Dictionary<string, object>
+                    {
+                        { "fileName", fileName },
+                        { "sourceHash", sourceHashHex }
+                    }, false, ex.Message);
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Market-2 import failed: " + ex.Message;
+            }
+        }
+
+        static DataTable BuildMarket2DataTable(long importId,
+            IEnumerable<ExcelMasterService.Market2PreviewRow> rows)
+        {
+            var table = new DataTable();
+            table.Columns.Add("ImportId", typeof(long));
+            table.Columns.Add("SourceSheet", typeof(string));
+            table.Columns.Add("ExcelRowNumber", typeof(int));
+            table.Columns.Add("RecordKind", typeof(string));
+            table.Columns.Add("SourceId", typeof(string));
+            table.Columns.Add("SrNo", typeof(string));
+            table.Columns.Add("MandaiCode", typeof(string));
+            table.Columns.Add("GalaOteNumber", typeof(string));
+            table.Columns.Add("PTNNumber", typeof(string));
+            table.Columns.Add("FirstNameMr", typeof(string));
+            table.Columns.Add("MiddleNameMr", typeof(string));
+            table.Columns.Add("LastNameMr", typeof(string));
+            table.Columns.Add("BusinessType", typeof(string));
+            table.Columns.Add("MonthlyRent", typeof(decimal));
+            table.Columns.Add("PreviousRent", typeof(decimal));
+            table.Columns.Add("PreviousCst", typeof(decimal));
+            table.Columns.Add("PreviousGst", typeof(decimal));
+            table.Columns.Add("PreviousParvanaFee", typeof(decimal));
+            table.Columns.Add("PreviousSevakar", typeof(decimal));
+            table.Columns.Add("PreviousTotal", typeof(decimal));
+            table.Columns.Add("CurrentRent", typeof(decimal));
+            table.Columns.Add("CurrentCst", typeof(decimal));
+            table.Columns.Add("CurrentGst", typeof(decimal));
+            table.Columns.Add("CurrentParvanaFee", typeof(decimal));
+            table.Columns.Add("CurrentSevakar", typeof(decimal));
+            table.Columns.Add("CurrentTotal", typeof(decimal));
+            table.Columns.Add("GalaArea", typeof(decimal));
+            table.Columns.Add("GalaAreaUnit", typeof(string));
+            table.Columns.Add("RawDataJson", typeof(string));
+
+            foreach (var row in rows)
+            {
+                table.Rows.Add(
+                    importId, row.SourceSheet, row.ExcelRow, row.RecordKind,
+                    DbValue(row.SourceId), DbValue(row.SrNo), DbValue(row.MandaiCode),
+                    DbValue(row.GalaOteNumber), DbValue(row.PTNNumber), DbValue(row.FirstNameMr),
+                    DbValue(row.MiddleNameMr), DbValue(row.LastNameMr), DbValue(row.BusinessType),
+                    DbValue(row.MonthlyRent), DbValue(row.PreviousRent), DbValue(row.PreviousCst),
+                    DbValue(row.PreviousGst), DbValue(row.PreviousParvanaFee), DbValue(row.PreviousSevakar),
+                    DbValue(row.PreviousTotal), DbValue(row.CurrentRent), DbValue(row.CurrentCst),
+                    DbValue(row.CurrentGst), DbValue(row.CurrentParvanaFee), DbValue(row.CurrentSevakar),
+                    DbValue(row.CurrentTotal), DbValue(row.GalaArea), DbValue(row.GalaAreaUnit),
+                    row.RawDataJson ?? "{}");
+            }
+            return table;
+        }
+
+        static object DbValue(object value)
+        {
+            return value ?? DBNull.Value;
+        }
+
+        protected void btnCancelMarket2_Click(object sender, EventArgs e)
+        {
+            AuditLogger.Write(Context, "IMPORT_CANCELLED", "Market2", null,
+                "Market-2 Excel import preview was cancelled.", null,
+                new Dictionary<string, object>
+                {
+                    { "fileName", Convert.ToString(Session[Market2PreviewFileNameSession]) },
+                    { "result", "Cancelled" }
+                }, true, null);
+            ClearMarket2Preview();
+        }
+
         protected void btnCommitCustomer_Click(object sender, EventArgs e)
         {
             var preview = Session[CustomerPreviewSession] as ExcelMasterService.CustomerPreview;
@@ -843,6 +1187,125 @@ namespace MandaiSystem
             Download(data, fileName);
         }
 
+        protected void btnSearchMarket2_Click(object sender, EventArgs e)
+        {
+            gvMarket2Records.PageIndex = 0;
+            LoadMarket2Records();
+        }
+
+        protected void gvMarket2Records_PageIndexChanging(object sender, GridViewPageEventArgs e)
+        {
+            gvMarket2Records.PageIndex = e.NewPageIndex;
+            LoadMarket2Records();
+        }
+
+        void LoadMarket2Records()
+        {
+            string sql =
+                @"SELECT r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.MandaiCode,r.GalaOteNumber,
+                         r.PTNNumber,r.FirstNameMr,r.BusinessType,r.PreviousTotal,r.CurrentTotal,r.GalaArea,
+                         CASE WHEN r.RecordKind NOT IN ('Gale','Ota') THEN 'Not applicable'
+                              WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN'
+                              WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota number'
+                              WHEN matches.MatchCount=0 THEN 'No exact match'
+                              WHEN matches.MatchCount=1 THEN 'Matched'
+                              ELSE 'Ambiguous match' END AS MandaiMatchStatus,
+                         mandai.FirstNameMr AS MatchedFirstNameMr,
+                         mandai.BusinessType AS MatchedBusinessType
+                  FROM dbo.Market2MasterRecords r
+                  OUTER APPLY (
+                      SELECT COUNT(*) AS MatchCount, MIN(c.CustomerMasterId) AS CustomerMasterId
+                      FROM dbo.GaleOtaCustomerMaster c
+                      WHERE (r.RecordKind='Gale' AND c.SourceType='Gale'
+                             AND NULLIF(r.PTNNumber,'') IS NOT NULL AND c.PTNNumber=r.PTNNumber)
+                         OR (r.RecordKind='Ota' AND c.SourceType='Ota'
+                             AND NULLIF(r.PTNNumber,'') IS NOT NULL
+                             AND NULLIF(r.GalaOteNumber,'') IS NOT NULL
+                             AND c.PTNNumber=r.PTNNumber AND c.GaleOtaNumber=r.GalaOteNumber)
+                  ) matches
+                  LEFT JOIN dbo.GaleOtaCustomerMaster mandai
+                    ON mandai.CustomerMasterId=matches.CustomerMasterId AND matches.MatchCount=1
+                  WHERE r.ImportId=(SELECT TOP 1 ImportId FROM dbo.MasterImportHistory
+                                    WHERE MasterType='Market2' AND Status='Committed'
+                                    ORDER BY ImportId DESC)";
+            var parameters = new List<SqlParameter>();
+            string search = txtMarket2Search.Text.Trim();
+            if (!string.IsNullOrEmpty(search))
+            {
+                sql += @" AND (r.SourceSheet LIKE @Search OR r.RecordKind LIKE @Search
+                              OR r.MandaiCode LIKE @Search OR r.GalaOteNumber LIKE @Search
+                              OR r.PTNNumber LIKE @Search OR r.FirstNameMr LIKE @Search
+                              OR r.MiddleNameMr LIKE @Search OR r.LastNameMr LIKE @Search
+                              OR r.BusinessType LIKE @Search OR r.RawDataJson LIKE @Search
+                              OR mandai.FirstNameMr LIKE @Search OR mandai.MiddleNameMr LIKE @Search
+                              OR mandai.LastNameMr LIKE @Search OR mandai.BusinessType LIKE @Search)";
+                parameters.Add(new SqlParameter("@Search", "%" + search + "%"));
+            }
+            sql += " ORDER BY r.SourceSheet,r.ExcelRowNumber";
+            BindPagedGrid(gvMarket2Records, lblMarket2PageInfo,
+                Database.Table(sql, parameters.ToArray()));
+        }
+
+        protected void btnExportMarket2_Click(object sender, EventArgs e)
+        {
+            var table = Database.Table(
+                @"SELECT r.ImportId,r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.SourceId,r.SrNo,r.MandaiCode,
+                         r.GalaOteNumber,r.PTNNumber,r.FirstNameMr,r.MiddleNameMr,r.LastNameMr,r.BusinessType,
+                         r.MonthlyRent,r.PreviousRent,r.PreviousCst,r.PreviousGst,r.PreviousParvanaFee,
+                         r.PreviousSevakar,r.PreviousTotal,r.CurrentRent,r.CurrentCst,r.CurrentGst,
+                         r.CurrentParvanaFee,r.CurrentSevakar,r.CurrentTotal,r.GalaArea,r.GalaAreaUnit,r.RawDataJson,
+                         CASE WHEN r.RecordKind NOT IN ('Gale','Ota') THEN 'Not applicable'
+                              WHEN NULLIF(r.PTNNumber,'') IS NULL THEN 'Missing PTN'
+                              WHEN r.RecordKind='Ota' AND NULLIF(r.GalaOteNumber,'') IS NULL THEN 'Missing Ota number'
+                              WHEN matches.MatchCount=0 THEN 'No exact match'
+                              WHEN matches.MatchCount=1 THEN 'Matched'
+                              ELSE 'Ambiguous match' END AS MandaiMatchStatus,
+                         mandai.CustomerMasterId AS MatchedCustomerMasterId,
+                         mandai.PTNNumber AS MatchedPTNNumber,
+                         mandai.FirstNameMr AS MatchedFirstNameMr,
+                         mandai.MiddleNameMr AS MatchedMiddleNameMr,
+                         mandai.LastNameMr AS MatchedLastNameMr,
+                         mandai.BusinessType AS MatchedBusinessType
+                  FROM dbo.Market2MasterRecords r
+                  OUTER APPLY (
+                      SELECT COUNT(*) AS MatchCount, MIN(c.CustomerMasterId) AS CustomerMasterId
+                      FROM dbo.GaleOtaCustomerMaster c
+                      WHERE (r.RecordKind='Gale' AND c.SourceType='Gale'
+                             AND NULLIF(r.PTNNumber,'') IS NOT NULL AND c.PTNNumber=r.PTNNumber)
+                         OR (r.RecordKind='Ota' AND c.SourceType='Ota'
+                             AND NULLIF(r.PTNNumber,'') IS NOT NULL
+                             AND NULLIF(r.GalaOteNumber,'') IS NOT NULL
+                             AND c.PTNNumber=r.PTNNumber AND c.GaleOtaNumber=r.GalaOteNumber)
+                  ) matches
+                  LEFT JOIN dbo.GaleOtaCustomerMaster mandai
+                    ON mandai.CustomerMasterId=matches.CustomerMasterId AND matches.MatchCount=1
+                  WHERE r.ImportId=(SELECT TOP 1 ImportId FROM dbo.MasterImportHistory
+                                    WHERE MasterType='Market2' AND Status='Committed'
+                                    ORDER BY ImportId DESC)
+                  ORDER BY r.SourceSheet,r.ExcelRowNumber");
+            byte[] data = ExcelMasterService.WriteWorkbook("Market2",
+                new[]
+                {
+                    "Import ID", "Source Sheet", "Excel Row", "Source Type", "Source ID", "Serial Number",
+                    "Mandai Code", "Gala/Ota Number", "PTN Number", "First Name (Marathi)",
+                    "Middle Name (Marathi)", "Last Name (Marathi)", "Business Type", "Monthly Rent",
+                    "Previous Rent", "Previous CST", "Previous GST", "Previous Parvana Fee",
+                    "Previous Sevakar", "Previous Total", "Current Rent", "Current CST", "Current GST",
+                    "Current Parvana Fee", "Current Sevakar", "Current Total", "Gala Area",
+                    "Gala Area Unit", "Raw Source Data (JSON)", "Mandai Match Status",
+                    "Matched Customer Master ID", "Matched PTN", "Matched First Name (Marathi)",
+                    "Matched Middle Name (Marathi)", "Matched Last Name (Marathi)",
+                    "Matched Business Type"
+                },
+                new Market2DataProvider(table).GetRows());
+            const string fileName = "Market-2-Backend-Data.xlsx";
+            AuditLogger.Write(Context, "EXPORT", "Market2", null,
+                "Market-2 backend data Excel export completed.", null,
+                new Dictionary<string, object> { { "fileName", fileName }, { "recordCount", table.Rows.Count } },
+                true, null);
+            Download(data, fileName);
+        }
+
         protected void btnSearchZone_Click(object sender, EventArgs e)
         {
             gvZones.PageIndex = 0;
@@ -1107,6 +1570,22 @@ namespace MandaiSystem
                             sourceType,
                             Convert.ToBoolean(row["IsActive"]) ? "Active" : "Inactive"
                         };
+                }
+            }
+        }
+
+        sealed class Market2DataProvider
+        {
+            readonly DataTable table;
+            public Market2DataProvider(DataTable table) { this.table = table; }
+            public IEnumerable<IList<object>> GetRows()
+            {
+                foreach (DataRow row in table.Rows)
+                {
+                        var values = new object[table.Columns.Count];
+                        for (int i = 0; i < table.Columns.Count; i++)
+                            values[i] = row.IsNull(i) ? "" : row[i];
+                        yield return values;
                 }
             }
         }

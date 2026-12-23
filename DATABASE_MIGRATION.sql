@@ -1,10 +1,12 @@
 /*
     MandaiSystemDb consolidation preflight — READ ONLY.
+    This is a live-schema baseline check, not a migration for the proposed
+    27-table target in DATABASE_27_TABLE_TARGET.md.
     This file intentionally contains no CREATE, ALTER, UPDATE, DELETE, MERGE,
     TRUNCATE, DROP, or backup/restore statements.
 
     Run only against the reviewed database. It captures baseline counts and
-    dependency signals for a future, explicitly approved migration.
+    dependency signals; it does not validate or execute the 27-table design.
     No migration or rollback DDL is authorized by this draft.
 */
 USE [MandaiSystemDb];

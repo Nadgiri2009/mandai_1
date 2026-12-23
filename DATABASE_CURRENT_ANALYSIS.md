@@ -121,7 +121,9 @@ The complete 54-table, 445-column catalog follows in the generated appendix. Row
 | `Users` | 9 | Authentication, employee identity, and role root. |
 | `ZoneMaster` | 0 | Zone lookup used by receipt and administration screens. |
 
-## Proposed consolidation boundary
+## Initial conservative consolidation boundary (superseded)
+
+The later [27-table target proposal](./DATABASE_27_TABLE_TARGET.md) supersedes this conservative boundary. The baseline facts and dependencies below remain valid; the 54-to-51 suggestion is historical only.
 
 The only table merge recommended for further design is `LoginHistory` into `AuditLogs`. The application writes both on successful login, and the audit table already contains actor, timestamp, success, IP, and device fields. The `LoginHistory` mobile number must be preserved in the migrated audit event (for example in structured `AfterJson`); existing login events must not be updated because the audit trigger is append-only. A read-only correlation found 35 login-history rows with an audit `LOGIN` event for the same user within two seconds, so deduplication and audit semantics require an explicit migration rule.
 

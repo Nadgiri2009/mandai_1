@@ -1,4 +1,6 @@
-# MandaiSystemDb Consolidation Plan
+# MandaiSystemDb Consolidation Plan — Superseded Initial Proposal
+
+> **Current proposal:** The requested 27-table target is documented in [DATABASE_27_TABLE_TARGET.md](./DATABASE_27_TABLE_TARGET.md), including the exact 54-to-27 mapping and compatibility risks. This file records the earlier conservative 54-to-51 analysis only; do not treat its target as current.
 
 **Status:** Proposal only. No database or application changes have been applied for this analysis.
 

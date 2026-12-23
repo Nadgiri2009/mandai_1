@@ -7,6 +7,7 @@
             <asp:ListItem Text="Peth Master" Value="Peth" />
             <asp:ListItem Text="Gale Customer Master" Value="Gale" />
             <asp:ListItem Text="Ota Customer Master" Value="Ota" />
+            <asp:ListItem Text="Market-2 Workbook Data" Value="Market2" />
             <asp:ListItem Text="Zone Master" Value="Zone" />
         </asp:DropDownList>
     </div>
@@ -155,6 +156,64 @@
             </Columns>
             <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
             <EmptyDataTemplate>No customer records match this search.</EmptyDataTemplate>
+        </asp:GridView>
+    </asp:Panel>
+
+    <asp:Panel runat="server" ID="pnlMarket2" Visible="false" CssClass="card">
+        <h2>Market-2 Workbook Data</h2>
+        <p class="muted">
+            Upload the Market-2 workbook to store its typed records and unlabelled-sheet values in SQL.
+            Amounts are retained as source data and do not change receipt calculations.
+        </p>
+        <asp:FileUpload runat="server" ID="fuMarket2" accept=".xlsx" />
+        <asp:Button runat="server" ID="btnPreviewMarket2" CssClass="button" Text="Preview Market-2 Excel" OnClick="btnPreviewMarket2_Click" />
+        <asp:Label runat="server" ID="lblMarket2Preview" CssClass="success" />
+        <asp:GridView runat="server" ID="gvMarket2Preview" AutoGenerateColumns="false" CssClass="table-wrap">
+            <Columns>
+                <asp:BoundField DataField="SourceSheet" HeaderText="Sheet" />
+                <asp:BoundField DataField="ExcelRow" HeaderText="Excel Row" />
+                <asp:BoundField DataField="RecordKind" HeaderText="Record Type" />
+                <asp:BoundField DataField="MandaiCode" HeaderText="Mandai Code" />
+                <asp:BoundField DataField="GalaOteNumber" HeaderText="Gala/Ota Number" />
+                <asp:BoundField DataField="PTNNumber" HeaderText="PTN" />
+                <asp:BoundField DataField="FirstNameMr" HeaderText="First Name (Marathi)" />
+                <asp:BoundField DataField="CurrentTotal" HeaderText="Current Total" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="PreviousTotal" HeaderText="Previous Total" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="MandaiMatchStatus" HeaderText="Mandai Match" />
+                <asp:BoundField DataField="MatchedFirstNameMr" HeaderText="Matched Mandai First Name" />
+                <asp:BoundField DataField="Warnings" HeaderText="Review notes" />
+            </Columns>
+            <EmptyDataTemplate>No data rows found in the workbook.</EmptyDataTemplate>
+        </asp:GridView>
+        <asp:Button runat="server" ID="btnCommitMarket2" CssClass="button" Text="Confirm Market-2 Import" Visible="false" OnClick="btnCommitMarket2_Click" />
+        <asp:Button runat="server" ID="btnCancelMarket2" CssClass="button secondary" Text="Cancel" Visible="false" OnClick="btnCancelMarket2_Click" />
+
+        <h3>Current backend records</h3>
+        <div class="toolbar">
+            <asp:TextBox runat="server" ID="txtMarket2Search" CssClass="input" Placeholder="Search PTN, market code, number, or name" />
+            <asp:Button runat="server" ID="btnSearchMarket2" CssClass="button secondary" Text="Search" OnClick="btnSearchMarket2_Click" />
+            <asp:Button runat="server" ID="btnExportMarket2" CssClass="button secondary" Text="Export all imported data" OnClick="btnExportMarket2_Click" />
+        </div>
+        <asp:Label runat="server" ID="lblMarket2PageInfo" CssClass="muted" />
+        <asp:GridView runat="server" ID="gvMarket2Records" AllowPaging="true" PageSize="10" AutoGenerateColumns="false"
+            CssClass="table-wrap" OnPageIndexChanging="gvMarket2Records_PageIndexChanging">
+            <Columns>
+                <asp:BoundField DataField="SourceSheet" HeaderText="Sheet" />
+                <asp:BoundField DataField="ExcelRowNumber" HeaderText="Excel Row" />
+                <asp:BoundField DataField="RecordKind" HeaderText="Source" />
+                <asp:BoundField DataField="MandaiCode" HeaderText="Mandai Code" />
+                <asp:BoundField DataField="GalaOteNumber" HeaderText="Gala/Ota Number" />
+                <asp:BoundField DataField="PTNNumber" HeaderText="PTN" />
+                <asp:BoundField DataField="FirstNameMr" HeaderText="First Name (Marathi)" />
+                <asp:BoundField DataField="BusinessType" HeaderText="Business Type" />
+                <asp:BoundField DataField="MandaiMatchStatus" HeaderText="Mandai Match" />
+                <asp:BoundField DataField="MatchedFirstNameMr" HeaderText="Matched Mandai First Name" />
+                <asp:BoundField DataField="MatchedBusinessType" HeaderText="Matched Mandai Business" />
+                <asp:BoundField DataField="PreviousTotal" HeaderText="Previous Total" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="CurrentTotal" HeaderText="Current Total" DataFormatString="{0:N2}" />
+                <asp:BoundField DataField="GalaArea" HeaderText="Area" DataFormatString="{0:N2}" />
+            </Columns>
+            <EmptyDataTemplate>No Market-2 records have been imported.</EmptyDataTemplate>
         </asp:GridView>
     </asp:Panel>
 
