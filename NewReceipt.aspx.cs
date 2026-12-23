@@ -290,7 +290,7 @@ namespace MandaiSystem
             int marketId = Convert.ToInt32(ddlMarket.SelectedValue);
             int typeId = Convert.ToInt32(ddlType.SelectedValue);
             DataTable typeTable = Database.Table(
-                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
+                "SELECT TypeName,FixedBaseAmount,FixedCGSTAmount,FixedSGSTAmount,FixedAccountHeadId FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
                 new SqlParameter("@Id", typeId));
             if (typeTable.Rows.Count == 0)
             {
@@ -336,7 +336,7 @@ namespace MandaiSystem
                 cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
                 sgst = cgst;
                 object configuredFee = Database.Scalar(
-                    "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
+                    "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
                 if (configuredFee == null || configuredFee == DBNull.Value)
                     throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
                 parvana = Convert.ToDecimal(configuredFee);
@@ -583,18 +583,18 @@ namespace MandaiSystem
                          COALESCE(pd.OtaGaleNo,
                              CASE WHEN gm.SourceType='Ota' THEN gm.GaleOtaNumber ELSE gale.IdentificationNumber END) AS PropertyNumber
                   FROM dbo.GaleOtaCustomerMaster gm
-                  LEFT JOIN dbo.MandaiCustomerIdentity mi
-                    ON mi.PtnNumber=gm.PTNNumber AND mi.IsActive=1
+                  LEFT JOIN dbo.Mandai mi
+                    ON mi.PtnNumber=gm.PTNNumber AND mi.RecordType='CustomerIdentity' AND mi.IsActive=1
                   OUTER APPLY (
                     SELECT TOP 1 IdentificationNumber
                     FROM dbo.GaleOtaRecords
-                    WHERE IdentityId=mi.IdentityId AND RecordKind='Gale' AND IsActive=1
+                    WHERE IdentityId=COALESCE(mi.LegacyIdentityId,mi.RecordId) AND RecordKind='Gale' AND IsActive=1
                     ORDER BY GaleOtaRecordId DESC
                   ) gale
                   OUTER APPLY (
                     SELECT TOP 1 IdentificationNumber
                     FROM dbo.GaleOtaRecords
-                    WHERE IdentityId=mi.IdentityId AND RecordKind='Ota' AND IsActive=1
+                    WHERE IdentityId=COALESCE(mi.LegacyIdentityId,mi.RecordId) AND RecordKind='Ota' AND IsActive=1
                     ORDER BY GaleOtaRecordId DESC
                   ) ota
                   LEFT JOIN dbo.PropertyDetails pd
@@ -627,18 +627,18 @@ namespace MandaiSystem
                              i.FirstNameMarathi AS FirstNameMr,i.MiddleNameMarathi AS MiddleNameMr,
                              i.LastNameMarathi AS LastNameMr,i.BusinessType,c.MobileNumber,c.FullName,
                              COALESCE(pd.OtaGaleNo,ota.IdentificationNumber,gale.IdentificationNumber) AS PropertyNumber
-                      FROM dbo.MandaiCustomerIdentity i
+                      FROM dbo.Mandai i
                       LEFT JOIN dbo.Customers c ON c.CustomerId=i.CustomerId
                       OUTER APPLY (
                         SELECT TOP 1 IdentificationNumber
                         FROM dbo.GaleOtaRecords
-                        WHERE IdentityId=i.IdentityId AND RecordKind='Gale' AND IsActive=1
+                        WHERE IdentityId=COALESCE(i.LegacyIdentityId,i.RecordId) AND RecordKind='Gale' AND IsActive=1
                         ORDER BY GaleOtaRecordId DESC
                       ) gale
                       OUTER APPLY (
                         SELECT TOP 1 IdentificationNumber
                         FROM dbo.GaleOtaRecords
-                        WHERE IdentityId=i.IdentityId AND RecordKind='Ota' AND IsActive=1
+                        WHERE IdentityId=COALESCE(i.LegacyIdentityId,i.RecordId) AND RecordKind='Ota' AND IsActive=1
                         ORDER BY GaleOtaRecordId DESC
                       ) ota
                       LEFT JOIN dbo.PropertyDetails pd
@@ -646,11 +646,11 @@ namespace MandaiSystem
                        AND ((i.CustomerId IS NOT NULL AND pd.CustomerId=i.CustomerId)
                             OR pd.OtaGaleNo=ota.IdentificationNumber
                             OR pd.OtaGaleNo=gale.IdentificationNumber)
-                      WHERE i.IsActive=1 AND
+                      WHERE i.RecordType='CustomerIdentity' AND i.IsActive=1 AND
                         ((@SearchType='PTN' AND i.PtnNumber=@Search)
                          OR (@SearchType='Gale' AND gale.IdentificationNumber=@Search)
                          OR (@SearchType='Ota' AND ota.IdentificationNumber=@Search))
-                      ORDER BY i.IdentityId",
+                      ORDER BY i.RecordId",
                     CustomerSearchParameters(search, like, searchType, marketId)), true, MissingSchemaAction.Add);
             }
 
@@ -665,19 +665,20 @@ namespace MandaiSystem
                              i.FirstNameMarathi AS FirstNameMr,i.MiddleNameMarathi AS MiddleNameMr,
                              i.LastNameMarathi AS LastNameMr,i.BusinessType,c.MobileNumber,c.FullName,pd.OtaGaleNo AS PropertyNumber
                       FROM dbo.Customers c
-                      LEFT JOIN dbo.MandaiCustomerIdentity i ON i.CustomerId=c.CustomerId AND i.IsActive=1
+                      LEFT JOIN dbo.Mandai i ON i.CustomerId=c.CustomerId
+                         AND i.RecordType='CustomerIdentity' AND i.IsActive=1
                       LEFT JOIN dbo.PropertyDetails pd
                         ON @MarketId IS NOT NULL AND pd.CustomerId=c.CustomerId AND pd.MarketId=@MarketId
                       OUTER APPLY (
                         SELECT TOP 1 IdentificationNumber
                         FROM dbo.GaleOtaRecords
-                        WHERE IdentityId=i.IdentityId AND RecordKind='Gale' AND IsActive=1
+                        WHERE IdentityId=COALESCE(i.LegacyIdentityId,i.RecordId) AND RecordKind='Gale' AND IsActive=1
                         ORDER BY GaleOtaRecordId DESC
                       ) gale
                       OUTER APPLY (
                         SELECT TOP 1 IdentificationNumber
                         FROM dbo.GaleOtaRecords
-                        WHERE IdentityId=i.IdentityId AND RecordKind='Ota' AND IsActive=1
+                        WHERE IdentityId=COALESCE(i.LegacyIdentityId,i.RecordId) AND RecordKind='Ota' AND IsActive=1
                         ORDER BY GaleOtaRecordId DESC
                       ) ota
                       WHERE (@SearchType='Mobile' AND c.MobileNumber=@Search)
@@ -785,22 +786,22 @@ namespace MandaiSystem
         static readonly string FinancialSummarySql =
             @";WITH PriorReceipts AS
               (
-                  SELECT r.ReceiptId,r.TotalAmount,r.PaymentMode,r.Status,s.CurrentAmount,s.AmountReceived,
+                  SELECT r.ReceiptId,r.TotalAmount,r.PaymentMode,r.Status,r.CurrentAmount,r.AmountReceived,
                          transactionPayments.Amount AS TransactionPaymentAmount,
                          gatewayPayments.Amount AS GatewayPaymentAmount
-                  FROM dbo.Receipts r
-                  LEFT JOIN dbo.ReceiptSettlement s ON s.ReceiptId=r.ReceiptId
+                  FROM dbo.New_Receipts r
                   OUTER APPLY
                   (
                       SELECT SUM(CASE WHEN pt.Status='Reversal' THEN -pt.Amount ELSE pt.Amount END) AS Amount
-                      FROM dbo.PaymentTransactions pt
-                      WHERE pt.ReceiptId=r.ReceiptId AND pt.Status IN ('Success','Reversal')
+                      FROM dbo.Payment pt
+                      WHERE pt.ReceiptId=r.ReceiptId AND pt.RecordType='PaymentTransaction'
+                        AND pt.Status IN ('Success','Reversal')
                   ) transactionPayments
                   OUTER APPLY
                   (
                       SELECT SUM(p.Amount) AS Amount
-                      FROM dbo.Payments p
-                      WHERE p.ReceiptId=r.ReceiptId AND p.Status='Success'
+                      FROM dbo.Payment p
+                      WHERE p.ReceiptId=r.ReceiptId AND p.RecordType='Payment' AND p.Status='Success'
                   ) gatewayPayments
                   WHERE r.CustomerId=@CustomerId AND r.PropertyId=@PropertyId
                     AND r.Status='Paid' AND r.IsDeleted=0 AND r.DeletedAt IS NULL
@@ -809,21 +810,21 @@ namespace MandaiSystem
                      COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
                                        WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
                                        WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
-                                       WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0) AS PreviousAmountPaid,
+                                       WHEN Status='Paid' THEN TotalAmount ELSE 0 END),0) AS PreviousAmountPaid,
                      CASE WHEN
                          COALESCE(SUM(CASE WHEN CurrentAmount IS NULL THEN TotalAmount ELSE CurrentAmount END),0)
                          >
                          COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
                                            WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
                                            WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
-                                           WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0)
+                                           WHEN Status='Paid' THEN TotalAmount ELSE 0 END),0)
                      THEN
                          COALESCE(SUM(CASE WHEN CurrentAmount IS NULL THEN TotalAmount ELSE CurrentAmount END),0)
                          -
                          COALESCE(SUM(CASE WHEN AmountReceived IS NOT NULL THEN AmountReceived
                                            WHEN TransactionPaymentAmount IS NOT NULL THEN TransactionPaymentAmount
                                            WHEN GatewayPaymentAmount IS NOT NULL THEN GatewayPaymentAmount
-                                           WHEN PaymentMode='Cash' THEN TotalAmount ELSE 0 END),0)
+                                           WHEN Status='Paid' THEN TotalAmount ELSE 0 END),0)
                      ELSE 0 END AS PreviousOutstandingAmount
               FROM PriorReceipts";
 
@@ -1056,7 +1057,7 @@ namespace MandaiSystem
                 cgst = Math.Round(baseAmount * 9m / 100m, 2);
                 sgst = cgst;
                 object configuredFee = Database.Scalar(
-                    "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
+                    "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
                 if (configuredFee == null || configuredFee == DBNull.Value)
                     throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured.");
                 parvana = Convert.ToDecimal(configuredFee);
@@ -1388,34 +1389,19 @@ namespace MandaiSystem
                     int startYear = now.Month >= 4 ? now.Year : now.Year - 1;
                     string fy = startYear + "-" + ((startYear + 1) % 100).ToString("00");
                     string receiptNumber;
+                    int marketSequenceNumber = 0;
                     if (paymentMode == "Cash" || isVerifiedOnlinePayment)
                     {
                         using (var seq = new SqlCommand(
-                            @"SELECT LastNumber FROM ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
+                            @"SELECT COALESCE(MAX(MarketLastNumber),0)+1
+                              FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
                               WHERE MarketId=@MarketId AND FinancialYear=@FY",
                             connection, transaction))
                         {
                             seq.Parameters.AddWithValue("@MarketId", marketId);
                             seq.Parameters.AddWithValue("@FY", fy);
-                            object last = seq.ExecuteScalar();
-                            int nextNumber;
-                            if (last == null)
-                            {
-                                using (var insertSeq = new SqlCommand(
-                                    "INSERT INTO ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@MarketId,@FY,1)",
-                                    connection, transaction))
-                                { insertSeq.Parameters.AddWithValue("@MarketId", marketId); insertSeq.Parameters.AddWithValue("@FY", fy); insertSeq.ExecuteNonQuery(); }
-                                nextNumber = 1;
-                            }
-                            else
-                            {
-                                nextNumber = Convert.ToInt32(last) + 1;
-                                using (var updateSeq = new SqlCommand(
-                                    "UPDATE ReceiptSequences SET LastNumber=@Next WHERE MarketId=@MarketId AND FinancialYear=@FY",
-                                    connection, transaction))
-                                { updateSeq.Parameters.AddWithValue("@Next", nextNumber); updateSeq.Parameters.AddWithValue("@MarketId", marketId); updateSeq.Parameters.AddWithValue("@FY", fy); updateSeq.ExecuteNonQuery(); }
-                            }
-                            receiptNumber = fy + "-" + nextNumber.ToString("0000");
+                            marketSequenceNumber = Convert.ToInt32(seq.ExecuteScalar());
+                            receiptNumber = fy + "-" + marketSequenceNumber.ToString("0000");
                         }
                     }
                     else
@@ -1444,14 +1430,19 @@ namespace MandaiSystem
 
                     long receiptId;
                     using (var insertReceipt = new SqlCommand(
-                        @"INSERT INTO Receipts
+                        @"INSERT INTO dbo.New_Receipts
                           (ReceiptNumber,MarketId,ReceiptTypeId,CustomerId,PropertyId,EmployeeUserId,IssueDate,FinancialYear,
                            BaseAmount,BaseAmountOverrideReason,CGSTAmount,SGSTAmount,ParvanaFeeAmount,TotalAmount,
-                           AmountInWords,PaymentMode,Status,FeriParvanaPermitId,ApplicantAddress,PethId,ZoneId)
+                           AmountInWords,PaymentMode,Status,FeriParvanaPermitId,ApplicantAddress,PethId,ZoneId,
+                           AccountHeadId,Particulars,DetailAmount,PethNameSnapshot,PreviousPendingAmount,
+                           CurrentAmount,TotalPayableAmount,AmountReceived,RemainingPendingAmount,MarketLastNumber,
+                           TokenCreatedAt,SmsCreatedAt)
                           OUTPUT INSERTED.ReceiptId
                           VALUES
                           (@Number,@MarketId,@TypeId,@CustomerId,@PropertyId,@UserId,SYSUTCDATETIME(),@FY,
-                           @Base,@Reason,@CGST,@SGST,@Parvana,@Total,@Words,@Mode,@Status,@PermitId,@Address,@PethId,@ZoneId)",
+                           @Base,@Reason,@CGST,@SGST,@Parvana,@Total,@Words,@Mode,@Status,@PermitId,@Address,@PethId,@ZoneId,
+                           @AccountHeadId,@Particulars,@DetailAmount,@PethName,@PreviousPending,@CurrentAmount,
+                           @TotalPayable,@AmountReceived,@RemainingPending,@MarketLastNumber,NULL,NULL)",
                         connection, transaction))
                     {
                         insertReceipt.Parameters.AddWithValue("@Number", receiptNumber);
@@ -1474,44 +1465,27 @@ namespace MandaiSystem
                         insertReceipt.Parameters.AddWithValue("@Address", isPheriParvana ? (object)txtAddress.Text.Trim() : DBNull.Value);
                         insertReceipt.Parameters.AddWithValue("@PethId", pethId);
                         insertReceipt.Parameters.AddWithValue("@ZoneId", zoneId.HasValue ? (object)zoneId.Value : DBNull.Value);
+                        insertReceipt.Parameters.Add("@AccountHeadId", SqlDbType.Int).Value =
+                            isPheriParvana && tr["FixedAccountHeadId"] != DBNull.Value
+                                ? tr["FixedAccountHeadId"] : (object)DBNull.Value;
+                        insertReceipt.Parameters.Add("@Particulars", SqlDbType.NVarChar, 600).Value =
+                            permitId != 0 ? (object)txtParticulars.Text.Trim() : DBNull.Value;
+                        insertReceipt.Parameters.Add("@DetailAmount", SqlDbType.Decimal).Value =
+                            permitId != 0 ? (object)baseAmount : DBNull.Value;
+                        insertReceipt.Parameters.Add("@PethName", SqlDbType.NVarChar, 300).Value =
+                            ddlPeth.SelectedItem == null ? (object)DBNull.Value : ddlPeth.SelectedItem.Text;
+                        insertReceipt.Parameters.Add("@PreviousPending", SqlDbType.Decimal).Value = previousOutstandingAmount;
+                        insertReceipt.Parameters.Add("@CurrentAmount", SqlDbType.Decimal).Value = currentAmount;
+                        insertReceipt.Parameters.Add("@TotalPayable", SqlDbType.Decimal).Value = total;
+                        insertReceipt.Parameters.Add("@AmountReceived", SqlDbType.Decimal).Value = total;
+                        insertReceipt.Parameters.Add("@RemainingPending", SqlDbType.Decimal).Value = 0m;
+                        insertReceipt.Parameters.Add("@MarketLastNumber", SqlDbType.Int).Value = marketSequenceNumber;
                         receiptId = Convert.ToInt64(insertReceipt.ExecuteScalar());
                     }
 
                     ReceiptVerificationService.IssuedToken verification =
                         ReceiptVerificationService.Create(connection, transaction, receiptId, Request.Url);
                     verificationQrMarkup = verification.QrMarkup();
-
-                    using (var settlement = new SqlCommand(
-                        @"INSERT INTO dbo.ReceiptSettlement
-                          (ReceiptId,CustomerId,PropertyId,PethId,PethNameSnapshot,PreviousPendingAmount,
-                           CurrentAmount,TotalPayableAmount,AmountReceived,RemainingPendingAmount)
-                          VALUES(@ReceiptId,@CustomerId,@PropertyId,@PethId,@PethName,@PreviousPending,
-                                 @Current,@Total,@Received,@Remaining)",
-                        connection, transaction))
-                    {
-                        settlement.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
-                        settlement.Parameters.Add("@CustomerId", SqlDbType.Int).Value = customerId;
-                        settlement.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
-                        settlement.Parameters.Add("@PethId", SqlDbType.Int).Value = pethId;
-                        settlement.Parameters.Add("@PethName", SqlDbType.NVarChar, 150).Value =
-                            ddlPeth.SelectedItem == null ? (object)DBNull.Value : ddlPeth.SelectedItem.Text;
-                        settlement.Parameters.Add("@PreviousPending", SqlDbType.Decimal).Value = previousOutstandingAmount;
-                        settlement.Parameters.Add("@Current", SqlDbType.Decimal).Value = currentAmount;
-                        settlement.Parameters.Add("@Total", SqlDbType.Decimal).Value = total;
-                        settlement.Parameters.Add("@Received", SqlDbType.Decimal).Value = total;
-                        settlement.Parameters.Add("@Remaining", SqlDbType.Decimal).Value = 0m;
-                        settlement.ExecuteNonQuery();
-                    }
-
-                    if (permitId != 0)
-                    {
-                        using (var detail = new SqlCommand(
-                            @"INSERT INTO ReceiptDetails(ReceiptId,AccountHeadId,Particulars,Amount)
-                              SELECT @ReceiptId,FixedAccountHeadId,@Particulars,@Base
-                              FROM ReceiptTypes WHERE ReceiptTypeId=@TypeId",
-                            connection, transaction))
-                        { detail.Parameters.AddWithValue("@ReceiptId", receiptId); detail.Parameters.AddWithValue("@TypeId", typeId); detail.Parameters.AddWithValue("@Particulars", txtParticulars.Text.Trim()); detail.Parameters.AddWithValue("@Base", baseAmount); detail.ExecuteNonQuery(); }
-                    }
 
                     if (isVerifiedOnlinePayment)
                     {
@@ -1521,14 +1495,19 @@ namespace MandaiSystem
                             paymentId = verifiedPayment.PaymentId
                         });
                         using (var payment = new SqlCommand(
-                            @"INSERT INTO Payments(ReceiptId,Gateway,TransactionId,Amount,Status,GatewayResponseJson,ConfirmedAt)
-                              VALUES(@ReceiptId,'RAZORPAY',@TransactionId,@Amount,'Success',@ResponseJson,SYSUTCDATETIME())",
+                            @"INSERT INTO dbo.Payment
+                              (RecordType,ReceiptId,Gateway,GatewayOrderId,TransactionId,Amount,Status,
+                               GatewayResponseJson,ConfirmedAt,PaymentDate,CreatedBy)
+                              VALUES('Payment',@ReceiptId,'RAZORPAY',@OrderId,@TransactionId,@Amount,'Success',
+                                     @ResponseJson,SYSUTCDATETIME(),SYSUTCDATETIME(),@UserId)",
                             connection, transaction))
                         {
                             payment.Parameters.AddWithValue("@ReceiptId", receiptId);
-                            payment.Parameters.AddWithValue("@TransactionId", verifiedPayment.OrderId);
+                            payment.Parameters.AddWithValue("@OrderId", verifiedPayment.OrderId);
+                            payment.Parameters.AddWithValue("@TransactionId", verifiedPayment.PaymentId);
                             payment.Parameters.AddWithValue("@Amount", total);
                             payment.Parameters.AddWithValue("@ResponseJson", gatewayResponse);
+                            payment.Parameters.AddWithValue("@UserId", Security.CurrentUserId());
                             payment.ExecuteNonQuery();
                         }
                     }
@@ -1555,10 +1534,11 @@ namespace MandaiSystem
                     if (isVerifiedOnlinePayment)
                     {
                         using (var complete = new SqlCommand(
-                            @"UPDATE PendingReceiptPayments
+                            @"UPDATE dbo.Payment
                               SET Status='Completed',ReceiptDataJson=N'{}',ReceiptId=@ReceiptId,
                                   CompletedAt=SYSUTCDATETIME()
-                              WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
+                              WHERE RecordType='PendingReceiptPayment' AND GatewayOrderId=@OrderId
+                                AND CreatedBy=@UserId AND Status='Pending'",
                             connection, transaction))
                         {
                             complete.Parameters.AddWithValue("@ReceiptId", receiptId);
@@ -1686,9 +1666,10 @@ namespace MandaiSystem
             try
             {
                 Database.Execute(
-                    @"UPDATE PendingReceiptPayments
+                    @"UPDATE dbo.Payment
                       SET Status='Expired',ReceiptDataJson=N'{}'
-                      WHERE Status='Pending' AND CreatedAt<DATEADD(DAY,-1,SYSUTCDATETIME())");
+                      WHERE RecordType='PendingReceiptPayment' AND Status='Pending'
+                        AND CreatedAt<DATEADD(DAY,-1,SYSUTCDATETIME())");
                 string reference = "PAY-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
                 var gateway = RazorpayGateway.CreateOrder(0, receipt.TotalAmount, reference);
                 receipt.OrderId = gateway.OrderId;
@@ -1698,8 +1679,9 @@ namespace MandaiSystem
                 using (var transaction = connection.BeginTransaction())
                 {
                     using (var insert = new SqlCommand(
-                        @"INSERT INTO PendingReceiptPayments(OrderId,UserId,ReceiptDataJson,Status)
-                          VALUES(@OrderId,@UserId,@ReceiptDataJson,'Pending')",
+                        @"INSERT INTO dbo.Payment
+                          (RecordType,Gateway,GatewayOrderId,CreatedBy,PaymentMode,ReceiptDataJson,Status)
+                          VALUES('PendingReceiptPayment','RAZORPAY',@OrderId,@UserId,'Razorpay',@ReceiptDataJson,'Pending')",
                         connection, transaction))
                     {
                         insert.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = gateway.OrderId;
@@ -1759,8 +1741,9 @@ namespace MandaiSystem
             {
                 int updated;
                 using (var command = new SqlCommand(
-                    @"UPDATE PendingReceiptPayments SET Status='Cancelled',ReceiptDataJson=N'{}'
-                      WHERE OrderId=@OrderId AND UserId=@UserId AND Status='Pending'",
+                    @"UPDATE dbo.Payment SET Status='Cancelled',ReceiptDataJson=N'{}'
+                      WHERE RecordType='PendingReceiptPayment' AND GatewayOrderId=@OrderId
+                        AND CreatedBy=@UserId AND Status='Pending'",
                     connection, transaction))
                 {
                     command.Parameters.Add("@OrderId", SqlDbType.VarChar, 100).Value = hdnRazorpayOrderId.Value;
@@ -1785,10 +1768,10 @@ namespace MandaiSystem
             if (string.IsNullOrEmpty(orderId)) return;
             DataTable attempt = Database.Table(
                 @"SELECT TOP 1 r.ReceiptId,r.EmployeeUserId,rt.TypeName
-                  FROM Payments p
-                  INNER JOIN Receipts r ON r.ReceiptId=p.ReceiptId
+                  FROM dbo.Payment p
+                  INNER JOIN dbo.New_Receipts r ON r.ReceiptId=p.ReceiptId
                   INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
-                  WHERE p.TransactionId=@OrderId",
+                  WHERE p.RecordType='Payment' AND p.GatewayOrderId=@OrderId",
                 new SqlParameter("@OrderId", orderId));
             if (attempt.Rows.Count == 0) return;
             DataRow row = attempt.Rows[0];
@@ -1798,17 +1781,17 @@ namespace MandaiSystem
                  Convert.ToInt32(row["EmployeeUserId"]) != Security.CurrentUserId()))
                 return;
             object receiptId = row["ReceiptId"];
-            Database.Execute("DELETE FROM Payments WHERE ReceiptId=@ReceiptId",
+            Database.Execute("DELETE FROM dbo.Payment WHERE RecordType='Payment' AND ReceiptId=@ReceiptId",
                 new SqlParameter("@ReceiptId", receiptId));
-            Database.Execute("DELETE FROM Receipts WHERE ReceiptId=@ReceiptId",
+            Database.Execute("DELETE FROM dbo.New_Receipts WHERE ReceiptId=@ReceiptId",
                 new SqlParameter("@ReceiptId", receiptId));
         }
 
         void DeleteRazorpayAttempt(long receiptId)
         {
-            Database.Execute("DELETE FROM Payments WHERE ReceiptId=@ReceiptId",
+            Database.Execute("DELETE FROM dbo.Payment WHERE RecordType='Payment' AND ReceiptId=@ReceiptId",
                 new SqlParameter("@ReceiptId", receiptId));
-            Database.Execute("DELETE FROM Receipts WHERE ReceiptId=@ReceiptId",
+            Database.Execute("DELETE FROM dbo.New_Receipts WHERE ReceiptId=@ReceiptId",
                 new SqlParameter("@ReceiptId", receiptId));
         }
 
@@ -1840,9 +1823,9 @@ namespace MandaiSystem
             }
 
             DataTable intent = Database.Table(
-                @"SELECT OrderId,UserId,ReceiptDataJson,Status,ReceiptId
-                  FROM PendingReceiptPayments
-                  WHERE OrderId=@OrderId AND UserId=@UserId",
+                @"SELECT GatewayOrderId AS OrderId,CreatedBy AS UserId,ReceiptDataJson,Status,ReceiptId
+                  FROM dbo.Payment
+                  WHERE RecordType='PendingReceiptPayment' AND GatewayOrderId=@OrderId AND CreatedBy=@UserId",
                 new SqlParameter("@OrderId", orderId),
                 new SqlParameter("@UserId", Security.CurrentUserId()));
             if (intent.Rows.Count == 0)
@@ -1861,7 +1844,7 @@ namespace MandaiSystem
                 long completedReceiptId = Convert.ToInt64(row["ReceiptId"]);
                 DataTable completedReceipt = Database.Table(
                     @"SELECT r.ReceiptNumber,rt.TypeName
-                      FROM Receipts r
+                      FROM dbo.New_Receipts r
                       INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
                       WHERE r.ReceiptId=@ReceiptId AND r.EmployeeUserId=@UserId AND r.Status='Paid'",
                     new SqlParameter("@ReceiptId", completedReceiptId),
@@ -2003,9 +1986,10 @@ namespace MandaiSystem
                     using (var find = new SqlCommand(
                         @"SELECT TOP 1 r.ReceiptId,r.MarketId,r.FinancialYear,r.Status,r.ReceiptNumber,
                                  r.EmployeeUserId,rt.TypeName
-                          FROM Payments p INNER JOIN Receipts r ON r.ReceiptId=p.ReceiptId
+                          FROM dbo.Payment p INNER JOIN dbo.New_Receipts r ON r.ReceiptId=p.ReceiptId
                           INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
-                          WHERE p.TransactionId=@OrderId",
+                          WHERE p.RecordType='Payment'
+                            AND (p.GatewayOrderId=@OrderId OR p.TransactionId=@OrderId)",
                         connection, transaction))
                     {
                         find.Parameters.AddWithValue("@OrderId", orderId);
@@ -2061,57 +2045,36 @@ namespace MandaiSystem
 
                     int nextNumber;
                     using (var seq = new SqlCommand(
-                        @"SELECT LastNumber FROM ReceiptSequences WITH (UPDLOCK,HOLDLOCK)
+                        @"SELECT COALESCE(MAX(MarketLastNumber),0)+1
+                          FROM dbo.New_Receipts WITH (TABLOCKX,HOLDLOCK)
                           WHERE MarketId=@MarketId AND FinancialYear=@FY",
                         connection, transaction))
                     {
                         seq.Parameters.AddWithValue("@MarketId", marketId);
                         seq.Parameters.AddWithValue("@FY", financialYear);
-                        object last = seq.ExecuteScalar();
-                        nextNumber = last == null ? 1 : Convert.ToInt32(last) + 1;
-                        if (last == null)
-                        {
-                            using (var insertSeq = new SqlCommand(
-                                "INSERT INTO ReceiptSequences(MarketId,FinancialYear,LastNumber) VALUES(@MarketId,@FY,@Next)",
-                                connection, transaction))
-                            {
-                                insertSeq.Parameters.AddWithValue("@MarketId", marketId);
-                                insertSeq.Parameters.AddWithValue("@FY", financialYear);
-                                insertSeq.Parameters.AddWithValue("@Next", nextNumber);
-                                insertSeq.ExecuteNonQuery();
-                            }
-                        }
-                        else
-                        {
-                            using (var updateSeq = new SqlCommand(
-                                "UPDATE ReceiptSequences SET LastNumber=@Next WHERE MarketId=@MarketId AND FinancialYear=@FY",
-                                connection, transaction))
-                            {
-                                updateSeq.Parameters.AddWithValue("@Next", nextNumber);
-                                updateSeq.Parameters.AddWithValue("@MarketId", marketId);
-                                updateSeq.Parameters.AddWithValue("@FY", financialYear);
-                                updateSeq.ExecuteNonQuery();
-                            }
-                        }
+                        nextNumber = Convert.ToInt32(seq.ExecuteScalar());
                     }
 
                     string finalNumber = financialYear + "-" + nextNumber.ToString("0000");
                     using (var updateReceipt = new SqlCommand(
-                        "UPDATE Receipts SET ReceiptNumber=@Number,Status='Paid',UpdatedAt=SYSUTCDATETIME() WHERE ReceiptId=@ReceiptId",
+                        @"UPDATE dbo.New_Receipts SET ReceiptNumber=@Number,Status='Paid',
+                          MarketLastNumber=@MarketLastNumber,UpdatedAt=SYSUTCDATETIME()
+                          WHERE ReceiptId=@ReceiptId",
                         connection, transaction))
                     {
                         updateReceipt.Parameters.AddWithValue("@Number", finalNumber);
+                        updateReceipt.Parameters.AddWithValue("@MarketLastNumber", nextNumber);
                         updateReceipt.Parameters.AddWithValue("@ReceiptId", receiptId);
                         if (updateReceipt.ExecuteNonQuery() != 1)
                             throw new InvalidOperationException("The receipt could not be marked as paid.");
                     }
                     using (var updatePayment = new SqlCommand(
-                        @"UPDATE Payments SET Status='Success',TransactionId=@OrderId,
+                        @"UPDATE dbo.Payment SET Status='Success',TransactionId=@PaymentId,
                           GatewayResponseJson=COALESCE(GatewayResponseJson,'') + @PaymentInfo,ConfirmedAt=SYSUTCDATETIME()
-                          WHERE ReceiptId=@ReceiptId",
+                          WHERE RecordType='Payment' AND ReceiptId=@ReceiptId",
                         connection, transaction))
                     {
-                        updatePayment.Parameters.AddWithValue("@OrderId", orderId);
+                        updatePayment.Parameters.AddWithValue("@PaymentId", paymentId);
                         updatePayment.Parameters.AddWithValue("@PaymentInfo", "{\"razorpayPaymentId\":\"" + paymentId + "\"}");
                         updatePayment.Parameters.AddWithValue("@ReceiptId", receiptId);
                         updatePayment.ExecuteNonQuery();

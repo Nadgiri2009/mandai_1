@@ -84,7 +84,7 @@ public static class Security
     {
         object typeName = Database.Scalar(
             @"SELECT rt.TypeName
-              FROM Receipts r
+              FROM New_Receipts r
               INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
               WHERE r.ReceiptId=@ReceiptId",
             new SqlParameter("@ReceiptId", receiptId));

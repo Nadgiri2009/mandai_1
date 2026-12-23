@@ -44,7 +44,7 @@ namespace MandaiSystem
             var sql = @"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,c.FullName AS CustomerName,
                          m.MarketName,u.FullName AS EmployeeName,r.TotalAmount,r.PaymentMode,r.Status,
                          COALESCE(NULLIF(pm.PethNameMr,N''),pm.PethNameEn) AS PethName
-                        FROM Receipts r
+                        FROM New_Receipts r
                         INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                         INNER JOIN Markets m ON m.MarketId=r.MarketId
                         INNER JOIN Users u ON u.UserId=r.EmployeeUserId
@@ -215,7 +215,7 @@ namespace MandaiSystem
                         DataTable before = new DataTable();
                         using (var read = new SqlCommand(
                             @"SELECT ReceiptNumber,Status,TotalAmount,PaymentMode
-                              FROM Receipts WHERE ReceiptId=@Id AND IsDeleted=0",
+                              FROM New_Receipts WHERE ReceiptId=@Id AND IsDeleted=0",
                             connection, transaction))
                         using (var adapter = new SqlDataAdapter(read))
                         {
@@ -230,7 +230,7 @@ namespace MandaiSystem
                         }
 
                         using (var update = new SqlCommand(
-                            @"UPDATE Receipts SET IsDeleted=1,DeletedAt=SYSUTCDATETIME(),
+                            @"UPDATE New_Receipts SET IsDeleted=1,DeletedAt=SYSUTCDATETIME(),
                               UpdatedAt=SYSUTCDATETIME() WHERE ReceiptId=@Id AND IsDeleted=0",
                             connection, transaction))
                         {

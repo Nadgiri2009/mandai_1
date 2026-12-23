@@ -18,15 +18,15 @@ namespace MandaiSystem
                 @"SELECT DISTINCT c.CustomerId,c.FullName,c.MobileNumber,c.Email
                   FROM Customers c
                   LEFT JOIN PropertyDetails p ON p.CustomerId=c.CustomerId
-                    AND EXISTS (SELECT 1 FROM Receipts r
+                    AND EXISTS (SELECT 1 FROM New_Receipts r
                                 WHERE r.PropertyId=p.PropertyId AND " + receiptTypeFilter + @")
                   LEFT JOIN Markets m ON m.MarketId=p.MarketId
                   WHERE (c.FullName LIKE @Term OR c.MobileNumber LIKE @Term OR c.Email LIKE @Term
                      OR p.OtaGaleNo LIKE @Term OR m.MarketName LIKE @Term
-                     OR EXISTS (SELECT 1 FROM Receipts r
+                     OR EXISTS (SELECT 1 FROM New_Receipts r
                                 WHERE r.CustomerId=c.CustomerId AND r.ReceiptNumber LIKE @Term
                                   AND " + receiptTypeFilter + @"))
-                    AND EXISTS (SELECT 1 FROM Receipts r
+                    AND EXISTS (SELECT 1 FROM New_Receipts r
                                 WHERE r.CustomerId=c.CustomerId AND " + receiptTypeFilter + @")
                   ORDER BY c.FullName",
                 new SqlParameter("@Term", term));
@@ -38,7 +38,7 @@ namespace MandaiSystem
                 var props = Database.Table(
                     @"SELECT DISTINCT p.OtaGaleNo,m.MarketName,p.ClosedAt FROM PropertyDetails p
                       INNER JOIN Markets m ON m.MarketId=p.MarketId
-                      INNER JOIN Receipts r ON r.PropertyId=p.PropertyId
+                      INNER JOIN New_Receipts r ON r.PropertyId=p.PropertyId
                       WHERE p.CustomerId=@Id AND " + receiptTypeFilter,
                     new SqlParameter("@Id", id));
                 string propertyText = "";
@@ -46,7 +46,7 @@ namespace MandaiSystem
                     propertyText += Convert.ToString(p["OtaGaleNo"]) + " - " + Convert.ToString(p["MarketName"]) + "<br/>";
                 row["Properties"] = string.IsNullOrEmpty(propertyText) ? "None" : propertyText;
                 var receipts = Database.Table(
-                    "SELECT r.ReceiptNumber,r.IssueDate,r.TotalAmount,r.Status FROM Receipts r WHERE r.CustomerId=@Id AND r.IsDeleted=0 AND " + receiptTypeFilter + " ORDER BY r.IssueDate DESC",
+                    "SELECT r.ReceiptNumber,r.IssueDate,r.TotalAmount,r.Status FROM New_Receipts r WHERE r.CustomerId=@Id AND r.IsDeleted=0 AND " + receiptTypeFilter + " ORDER BY r.IssueDate DESC",
                     new SqlParameter("@Id", id));
                 string receiptText = "";
                 foreach (DataRow r in receipts.Rows)

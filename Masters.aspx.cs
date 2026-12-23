@@ -32,6 +32,7 @@ namespace MandaiSystem
                 else
                     ddlSection.SelectedValue = "employees";
                 ShowPanel();
+                ShowOtaGaleFeeConfigurationMessage();
             }
         }
 
@@ -43,27 +44,46 @@ namespace MandaiSystem
             pnlOtaGaleFee.Visible = ddlSection.SelectedValue == "ota-gale-fee";
             pnlEmployees.Visible = ddlSection.SelectedValue == "employees";
         }
-        protected void ddlSection_SelectedIndexChanged(object sender, EventArgs e) { ShowPanel(); }
+        protected void ddlSection_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (ddlSection.SelectedValue == "ota-gale-fee")
+                LoadOtaGaleFee();
+            ShowPanel();
+            ShowOtaGaleFeeConfigurationMessage();
+        }
+
+        void ShowOtaGaleFeeConfigurationMessage()
+        {
+            if (pnlOtaGaleFee.Visible && string.IsNullOrWhiteSpace(txtOtaGaleFee.Text))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "The OTA/Gale Parvana fee is not configured. Enter the approved fee before creating OTA/Gale receipts.";
+            }
+            else if (!pnlOtaGaleFee.Visible && lblMessage.Text.IndexOf("OTA/Gale Parvana fee is not configured.", StringComparison.Ordinal) == 0)
+                lblMessage.Text = "";
+        }
 
         void LoadOtaGaleFee()
         {
             object fee = Database.Scalar(
-                "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
+                "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
             if (fee == null || fee == DBNull.Value)
-                throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured in the database.");
-            txtOtaGaleFee.Text = Convert.ToDecimal(fee).ToString("0.00", CultureInfo.InvariantCulture);
+                txtOtaGaleFee.Text = "";
+            else
+                txtOtaGaleFee.Text = Convert.ToDecimal(fee).ToString("0.00", CultureInfo.InvariantCulture);
             LoadOtaGaleFeeHistory();
         }
 
         void LoadOtaGaleFeeHistory()
         {
             gvOtaGaleFeeHistory.DataSource = Database.Table(
-                @"SELECT ROW_NUMBER() OVER (ORDER BY h.ChangedAt DESC,h.HistoryId DESC) AS SerialNumber,
-                         h.PreviousFeeAmount,h.NewFeeAmount,h.ChangedAt,
+                @"SELECT ROW_NUMBER() OVER (ORDER BY h.ActionAt DESC,h.RecordId DESC) AS SerialNumber,
+                         h.PreviousFeeAmount,h.NewFeeAmount,h.ActionAt AS ChangedAt,
                          COALESCE(u.FullName,u.MobileNumber,'Unknown') AS ChangedByName
-                  FROM OtaGaleParvanaFeeHistory h
-                  LEFT JOIN Users u ON u.UserId=h.ChangedBy
-                  ORDER BY h.ChangedAt DESC,h.HistoryId DESC");
+                  FROM Ota_Gale h
+                  LEFT JOIN Users u ON u.UserId=h.ActionBy
+                  WHERE h.RecordType='FeeHistory'
+                  ORDER BY h.ActionAt DESC,h.RecordId DESC");
             gvOtaGaleFeeHistory.DataBind();
         }
 
@@ -87,27 +107,48 @@ namespace MandaiSystem
             try
             {
                 bool changed;
+                bool created;
                 using (var connection = Database.OpenConnection())
                 using (var transaction = connection.BeginTransaction())
                 {
                     decimal previousFee;
                     using (var read = new SqlCommand(
-                        "SELECT ParvanaFeeAmount FROM OtaGaleParvanaConfiguration WITH (UPDLOCK,HOLDLOCK) WHERE ConfigurationId=1",
+                        "SELECT ParvanaFeeAmount FROM Ota_Gale WITH (UPDLOCK,HOLDLOCK) WHERE RecordType='Configuration' AND ConfigurationId=1",
                         connection, transaction))
                     {
                         object current = read.ExecuteScalar();
-                        if (current == null || current == DBNull.Value)
-                            throw new InvalidOperationException("The OTA/Gale Parvana fee has not been configured in the database.");
-                        previousFee = Convert.ToDecimal(current);
+                        created = current == null || current == DBNull.Value;
+                        previousFee = created ? 0m : Convert.ToDecimal(current);
                     }
 
-                    changed = previousFee != fee;
-                    if (changed)
+                    changed = created || previousFee != fee;
+                    if (created)
+                    {
+                        using (var insert = new SqlCommand(
+                            @"INSERT INTO Ota_Gale(RecordType,ConfigurationId,ParvanaFeeAmount,ActionBy)
+                              VALUES('Configuration',1,@Fee,@UserId)",
+                            connection, transaction))
+                        {
+                            insert.Parameters.Add("@Fee", SqlDbType.Decimal).Precision = 10;
+                            insert.Parameters["@Fee"].Scale = 2;
+                            insert.Parameters["@Fee"].Value = fee;
+                            insert.Parameters.Add("@UserId", SqlDbType.Int).Value = Security.CurrentUserId();
+                            insert.ExecuteNonQuery();
+                        }
+                        AuditLogger.Write(connection, transaction, Context, "CREATE",
+                            "Ota_Gale", "1", "OTA/Gale Parvana fee configured.",
+                            null,
+                            new System.Collections.Generic.Dictionary<string, object>
+                            {
+                                { "feeAmount", fee }
+                            }, true, null);
+                    }
+                    else if (changed)
                     {
                         using (var update = new SqlCommand(
-                            @"UPDATE OtaGaleParvanaConfiguration
-                              SET ParvanaFeeAmount=@Fee,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@UserId
-                              WHERE ConfigurationId=1",
+                            @"UPDATE Ota_Gale
+                              SET ParvanaFeeAmount=@Fee,ActionAt=SYSUTCDATETIME(),ActionBy=@UserId
+                              WHERE RecordType='Configuration' AND ConfigurationId=1",
                             connection, transaction))
                         {
                             update.Parameters.Add("@Fee", SqlDbType.Decimal).Precision = 10;
@@ -119,8 +160,8 @@ namespace MandaiSystem
                         }
 
                         using (var history = new SqlCommand(
-                            @"INSERT INTO OtaGaleParvanaFeeHistory(PreviousFeeAmount,NewFeeAmount,ChangedBy)
-                              VALUES(@PreviousFee,@NewFee,@UserId)",
+                            @"INSERT INTO Ota_Gale(RecordType,PreviousFeeAmount,NewFeeAmount,ActionBy)
+                              VALUES('FeeHistory',@PreviousFee,@NewFee,@UserId)",
                             connection, transaction))
                         {
                             history.Parameters.Add("@PreviousFee", SqlDbType.Decimal).Precision = 10;
@@ -134,8 +175,7 @@ namespace MandaiSystem
                         }
 
                         AuditLogger.Write(connection, transaction, Context, "UPDATE",
-                            "OtaGaleParvanaConfiguration", "1",
-                            "OTA/Gale Parvana fee changed.",
+                            "Ota_Gale", "1", "OTA/Gale Parvana fee changed.",
                             new System.Collections.Generic.Dictionary<string, object>
                             {
                                 { "feeAmount", previousFee }
@@ -149,14 +189,16 @@ namespace MandaiSystem
                 }
 
                 lblMessage.CssClass = "success";
-                lblMessage.Text = changed
+                lblMessage.Text = created
+                    ? "OTA/Gale Parvana fee configured."
+                    : changed
                     ? "OTA/Gale Parvana fee saved and change recorded."
                     : "The fee is unchanged; no history entry was added.";
                 LoadOtaGaleFee();
             }
             catch (Exception ex)
             {
-                AuditLogger.Write(Context, "UPDATE_FAILED", "OtaGaleParvanaConfiguration", "1",
+                AuditLogger.Write(Context, "UPDATE_FAILED", "Ota_Gale", "1",
                     "OTA/Gale Parvana fee update failed.", null, null, false,
                     "Fee update transaction did not complete.");
                 lblMessage.CssClass = "error";

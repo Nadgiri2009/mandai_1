@@ -37,13 +37,17 @@ public static class ReceiptVerificationService
         byte[] qrImage = CreateQrImage(url);
 
         using (var command = new SqlCommand(
-            @"INSERT INTO dbo.ReceiptVerificationTokens(TokenHash,ReceiptId)
-              VALUES(@TokenHash,@ReceiptId)",
+            @"UPDATE dbo.New_Receipts
+              SET VerificationTokenHash=@TokenHash,
+                  VerificationTokenCreatedAt=SYSUTCDATETIME(),
+                  VerificationRevokedAt=NULL,VerificationRevokedBy=NULL
+              WHERE ReceiptId=@ReceiptId",
             connection, transaction))
         {
             command.Parameters.Add("@TokenHash", SqlDbType.VarBinary, 32).Value = HashToken(token);
             command.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
-            command.ExecuteNonQuery();
+            if (command.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("The receipt was not found while issuing its verification token.");
         }
 
         return new IssuedToken(token, url, qrImage);
@@ -74,10 +78,10 @@ public static class ReceiptVerificationService
             return new DataTable();
 
         return Database.Table(
-            @"SELECT TOP 1 r.ReceiptNumber,r.IssueDate,rt.TypeName,
+            @"            SELECT TOP 1 r.ReceiptNumber,r.IssueDate,rt.TypeName,
                      pd.OtaGaleNo AS CustomerIdentification,
                      ptn.PTNNumber,
-                     payable.TotalPayableAmount,
+                   COALESCE(r.TotalPayableAmount,r.TotalAmount) AS TotalPayableAmount,
                      paid.AmountPaid,
                      CASE WHEN payable.TotalPayableAmount>paid.AmountPaid
                           THEN payable.TotalPayableAmount-paid.AmountPaid ELSE 0 END AS OutstandingAmount,
@@ -85,39 +89,35 @@ public static class ReceiptVerificationService
                           WHEN r.Status='Paid' AND paid.AmountPaid>=payable.TotalPayableAmount THEN 'Paid'
                           WHEN paid.AmountPaid>0 THEN 'Partially paid'
                           ELSE 'Pending' END AS VerificationStatus
-              FROM dbo.ReceiptVerificationTokens vt
-              INNER JOIN dbo.Receipts r ON r.ReceiptId=vt.ReceiptId
+              FROM dbo.New_Receipts r
               INNER JOIN dbo.ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
               LEFT JOIN dbo.PropertyDetails pd ON pd.PropertyId=r.PropertyId
-              LEFT JOIN dbo.ReceiptSettlement rs ON rs.ReceiptId=r.ReceiptId
-              OUTER APPLY (
-                  SELECT COALESCE(rs.TotalPayableAmount,r.TotalAmount) AS TotalPayableAmount
-              ) payable
               OUTER APPLY (
                   SELECT SUM(CASE WHEN pt.Status='Reversal' THEN -pt.Amount ELSE pt.Amount END) AS Amount
-                  FROM dbo.PaymentTransactions pt
-                  WHERE pt.ReceiptId=r.ReceiptId AND pt.Status IN ('Success','Reversal')
+                  FROM dbo.Payment pt
+                  WHERE pt.ReceiptId=r.ReceiptId AND pt.RecordType='PaymentTransaction'
+                    AND pt.Status IN ('Success','Reversal')
               ) transactionPayments
               OUTER APPLY (
                   SELECT SUM(p.Amount) AS Amount
-                  FROM dbo.Payments p
-                  WHERE p.ReceiptId=r.ReceiptId AND p.Status='Success'
+                  FROM dbo.Payment p
+                  WHERE p.ReceiptId=r.ReceiptId AND p.RecordType='Payment' AND p.Status='Success'
               ) gatewayPayments
               OUTER APPLY (
                   SELECT COALESCE(
-                      rs.AmountReceived,
+                      r.AmountReceived,
                       transactionPayments.Amount,
                       gatewayPayments.Amount,
-                      CASE WHEN r.PaymentMode='Cash' AND r.Status='Paid' THEN r.TotalAmount END,
+                      CASE WHEN r.Status='Paid' THEN r.TotalAmount END,
                       0) AS AmountPaid
               ) paid
               OUTER APPLY (
                   SELECT TOP 1 i.PtnNumber AS PTNNumber
-                  FROM dbo.MandaiCustomerIdentity i
-                  WHERE i.CustomerId=r.CustomerId AND i.IsActive=1
-                  ORDER BY i.IdentityId DESC
+                  FROM dbo.Mandai i
+                  WHERE i.CustomerId=r.CustomerId AND i.RecordType='CustomerIdentity' AND i.IsActive=1
+                  ORDER BY i.RecordId DESC
               ) ptn
-              WHERE vt.TokenHash=@TokenHash AND vt.RevokedAt IS NULL
+              WHERE r.VerificationTokenHash=@TokenHash AND r.VerificationRevokedAt IS NULL
                 AND r.IsDeleted=0",
             new SqlParameter("@TokenHash", SqlDbType.VarBinary, 32) { Value = HashToken(token) });
     }

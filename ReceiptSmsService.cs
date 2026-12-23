@@ -29,7 +29,7 @@ public static class ReceiptSmsService
     {
         return Convert.ToInt32(Database.Scalar(
             @"SELECT COUNT(*)
-              FROM Receipts r
+              FROM New_Receipts r
               INNER JOIN Users u ON u.UserId=@UserId AND u.IsActive=1
               INNER JOIN Roles role ON role.RoleId=u.RoleId
               WHERE r.ReceiptId=@ReceiptId AND r.Status='Paid' AND r.IsDeleted=0
@@ -62,7 +62,7 @@ public static class ReceiptSmsService
 
         DataTable receipt = Database.Table(
             @"SELECT r.ReceiptNumber,r.TotalAmount,r.Status,r.IsDeleted,c.MobileNumber
-              FROM Receipts r
+              FROM New_Receipts r
               INNER JOIN Customers c ON c.CustomerId=r.CustomerId
               WHERE r.ReceiptId=@ReceiptId",
             new SqlParameter("@ReceiptId", receiptId));
@@ -104,16 +104,17 @@ public static class ReceiptSmsService
             if (!resend)
             {
                 using (var existing = new SqlCommand(
-                    @"SELECT NotificationId,Status FROM ReceiptSmsNotifications WITH (UPDLOCK,HOLDLOCK)
-                      WHERE ReceiptId=@ReceiptId AND NotificationType='Paid'",
+                    @"SELECT NotificationId,SmsStatus,SmsCreatedAt
+                      FROM dbo.New_Receipts WITH (UPDLOCK,HOLDLOCK)
+                      WHERE ReceiptId=@ReceiptId",
                     connection, transaction))
                 {
                     existing.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
                     using (var reader = existing.ExecuteReader())
                     {
-                        if (reader.Read())
+                        if (reader.Read() && reader["SmsCreatedAt"] != DBNull.Value)
                         {
-                            string status = Convert.ToString(reader["Status"]);
+                            string status = Convert.ToString(reader["SmsStatus"]);
                             reader.Close();
                             transaction.Rollback();
                             return Result(false, status == "Sent"
@@ -124,27 +125,30 @@ public static class ReceiptSmsService
                 }
             }
 
-            using (var insertToken = new SqlCommand(
-                @"INSERT INTO ReceiptDownloadTokens(TokenHash,ReceiptId,ExpiresAt)
-                  VALUES(@TokenHash,@ReceiptId,DATEADD(DAY,@ExpiryDays,SYSUTCDATETIME()))",
+            using (var updateReceipt = new SqlCommand(
+                @"UPDATE dbo.New_Receipts
+                  SET TokenHash=@TokenHash,
+                      TokenExpiresAt=DATEADD(DAY,@ExpiryDays,SYSUTCDATETIME()),
+                      TokenCreatedAt=SYSUTCDATETIME(),
+                      NotificationId=COALESCE(NotificationId,0)+1,
+                      NotificationType=@NotificationType,MobileNumber=@Mobile,
+                      SmsStatus='Sending',ProviderResponse=NULL,
+                      SmsCreatedAt=SYSUTCDATETIME(),SmsSentAt=NULL
+                  OUTPUT INSERTED.NotificationId
+                  WHERE ReceiptId=@ReceiptId AND Status='Paid' AND IsDeleted=0
+                    AND (@Resend=1 OR SmsCreatedAt IS NULL)",
                 connection, transaction))
             {
-                insertToken.Parameters.Add("@TokenHash", SqlDbType.VarBinary, 32).Value = HashToken(token);
-                insertToken.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
-                insertToken.Parameters.Add("@ExpiryDays", SqlDbType.Int).Value = expiryDays;
-                insertToken.ExecuteNonQuery();
-            }
-
-            using (var insertNotification = new SqlCommand(
-                @"INSERT INTO ReceiptSmsNotifications(ReceiptId,NotificationType,MobileNumber,Status)
-                  VALUES(@ReceiptId,@NotificationType,@Mobile,'Sending');
-                  SELECT CONVERT(bigint,SCOPE_IDENTITY());",
-                connection, transaction))
-            {
-                insertNotification.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
-                insertNotification.Parameters.Add("@NotificationType", SqlDbType.VarChar, 20).Value = resend ? "Resend" : "Paid";
-                insertNotification.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = Convert.ToString(row["MobileNumber"]);
-                notificationId = Convert.ToInt64(insertNotification.ExecuteScalar());
+                updateReceipt.Parameters.Add("@TokenHash", SqlDbType.VarBinary, 32).Value = HashToken(token);
+                updateReceipt.Parameters.Add("@ExpiryDays", SqlDbType.Int).Value = expiryDays;
+                updateReceipt.Parameters.Add("@NotificationType", SqlDbType.VarChar, 20).Value = resend ? "Resend" : "Paid";
+                updateReceipt.Parameters.Add("@Mobile", SqlDbType.VarChar, 10).Value = Convert.ToString(row["MobileNumber"]);
+                updateReceipt.Parameters.Add("@ReceiptId", SqlDbType.BigInt).Value = receiptId;
+                updateReceipt.Parameters.Add("@Resend", SqlDbType.Bit).Value = resend;
+                object id = updateReceipt.ExecuteScalar();
+                if (id == null || id == DBNull.Value)
+                    throw new InvalidOperationException("The receipt could not record the SMS attempt.");
+                notificationId = Convert.ToInt64(id);
             }
             transaction.Commit();
         }
@@ -154,15 +158,18 @@ public static class ReceiptSmsService
             " paid. Amount Rs." + Convert.ToDecimal(row["TotalAmount"]).ToString("0.00") +
             ". Download PDF: " + downloadUrl;
         var delivery = SmsGateway.SendAcl(Convert.ToString(row["MobileNumber"]), message);
-        Database.Execute(
-            @"UPDATE ReceiptSmsNotifications
-              SET Status=@Status,ProviderResponse=@Response,
-                  SentAt=CASE WHEN @Success=1 THEN SYSUTCDATETIME() ELSE NULL END
-              WHERE NotificationId=@NotificationId AND Status='Sending'",
+        int updated = Database.Execute(
+            @"UPDATE dbo.New_Receipts
+              SET SmsStatus=@Status,ProviderResponse=@Response,
+                  SmsSentAt=CASE WHEN @Success=1 THEN SYSUTCDATETIME() ELSE NULL END
+              WHERE ReceiptId=@ReceiptId AND NotificationId=@NotificationId AND SmsStatus='Sending'",
             new SqlParameter("@Status", delivery.Success ? "Sent" : "Failed"),
             new SqlParameter("@Response", Limit(delivery.Response, 1000)),
             new SqlParameter("@Success", delivery.Success),
+            new SqlParameter("@ReceiptId", receiptId),
             new SqlParameter("@NotificationId", notificationId));
+        if (updated != 1)
+            throw new InvalidOperationException("The SMS delivery result could not be saved to the receipt.");
 
         return Result(delivery.Success, delivery.Success
             ? "Receipt PDF link sent by SMS."

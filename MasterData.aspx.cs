@@ -19,6 +19,43 @@ namespace MandaiSystem
         const string Market2PreviewSession = "MasterData.Market2Preview";
         const string Market2PreviewFileNameSession = "MasterData.Market2PreviewFileName";
         const string Market2SourceHashSession = "MasterData.Market2SourceHash";
+        static readonly string Market2RowsCte =
+            @";WITH Market2Rows AS
+              (
+                  SELECT h.ImportId,s.WorksheetName AS SourceSheet,s.WorksheetRow AS ExcelRowNumber,
+                         JSON_VALUE(s.RecordJson,'$.RecordKind') AS RecordKind,
+                         JSON_VALUE(s.RecordJson,'$.SourceId') AS SourceId,
+                         JSON_VALUE(s.RecordJson,'$.SrNo') AS SrNo,
+                         JSON_VALUE(s.RecordJson,'$.MandaiCode') AS MandaiCode,
+                         JSON_VALUE(s.RecordJson,'$.GalaOteNumber') AS GalaOteNumber,
+                         JSON_VALUE(s.RecordJson,'$.PTNNumber') AS PTNNumber,
+                         JSON_VALUE(s.RecordJson,'$.FirstNameMr') AS FirstNameMr,
+                         JSON_VALUE(s.RecordJson,'$.MiddleNameMr') AS MiddleNameMr,
+                         JSON_VALUE(s.RecordJson,'$.LastNameMr') AS LastNameMr,
+                         JSON_VALUE(s.RecordJson,'$.BusinessType') AS BusinessType,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.MonthlyRent')) AS MonthlyRent,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousRent')) AS PreviousRent,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousCst')) AS PreviousCst,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousGst')) AS PreviousGst,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousParvanaFee')) AS PreviousParvanaFee,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousSevakar')) AS PreviousSevakar,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.PreviousTotal')) AS PreviousTotal,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentRent')) AS CurrentRent,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentCst')) AS CurrentCst,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentGst')) AS CurrentGst,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentParvanaFee')) AS CurrentParvanaFee,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentSevakar')) AS CurrentSevakar,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentTotal')) AS CurrentTotal,
+                         TRY_CONVERT(DECIMAL(18,4),JSON_VALUE(s.RecordJson,'$.GalaArea')) AS GalaArea,
+                         JSON_VALUE(s.RecordJson,'$.GalaAreaUnit') AS GalaAreaUnit,
+                         JSON_QUERY(s.RecordJson,'$.RawDataJson') AS RawDataJson
+                  FROM dbo.ExcelImportStaging s
+                  INNER JOIN dbo.ExcelImportBatch b
+                    ON b.BatchId=s.BatchId AND b.Status='Imported'
+                  INNER JOIN dbo.MasterImportHistory h
+                    ON h.BatchId=s.BatchId AND h.MasterType='Market2' AND h.Status='Committed'
+                  WHERE s.IsValid=1 AND s.IsImported=1
+              ) ";
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -676,6 +713,7 @@ namespace MandaiSystem
             }
 
             long importId = 0;
+            Guid batchId = Guid.NewGuid();
             string fileName = SafeImportFileName(
                 Convert.ToString(Session[Market2PreviewFileNameSession]), "Market-2-04-11-2025.xlsx");
             string sourceHashHex = BitConverter.ToString(sourceHash).Replace("-", "");
@@ -694,12 +732,28 @@ namespace MandaiSystem
                             throw new InvalidOperationException("This exact workbook has already been imported.");
                     }
 
+                    using (var batch = new SqlCommand(
+                        @"INSERT INTO dbo.ExcelImportBatch
+                          (BatchId,FileName,ImportedBy,Status,TotalRows,ValidRows,InvalidRows,ImportedRows,CompletedAt)
+                          VALUES(@BatchId,@FileName,@UserId,'Imported',@Total,@Valid,@Invalid,@Imported,SYSUTCDATETIME())",
+                        connection, transaction))
+                    {
+                        batch.Parameters.Add("@BatchId", SqlDbType.UniqueIdentifier).Value = batchId;
+                        batch.Parameters.Add("@FileName", SqlDbType.NVarChar, 260).Value = fileName;
+                        batch.Parameters.Add("@UserId", SqlDbType.Int).Value = Security.CurrentUserId();
+                        batch.Parameters.Add("@Total", SqlDbType.Int).Value = preview.TotalCount;
+                        batch.Parameters.Add("@Valid", SqlDbType.Int).Value = preview.ValidCount;
+                        batch.Parameters.Add("@Invalid", SqlDbType.Int).Value = preview.InvalidCount;
+                        batch.Parameters.Add("@Imported", SqlDbType.Int).Value = preview.ValidCount;
+                        batch.ExecuteNonQuery();
+                    }
+
                     using (var history = new SqlCommand(
                         @"INSERT INTO dbo.MasterImportHistory
                           (MasterType,FileName,ImportedBy,TotalCount,ValidCount,InvalidCount,DuplicateCount,
-                           InsertedCount,UpdatedCount,UnchangedCount,Status,ReportJson,SourceHash)
+                           InsertedCount,UpdatedCount,UnchangedCount,Status,ReportJson,SourceHash,BatchId)
                           VALUES('Market2',@FileName,@UserId,@Total,@Valid,@Invalid,0,
-                                 @Inserted,0,0,'Committed',@Report,@Hash);
+                                 @Inserted,0,0,'Committed',@Report,@Hash,@BatchId);
                           SELECT CAST(SCOPE_IDENTITY() AS BIGINT);",
                         connection, transaction))
                     {
@@ -720,14 +774,15 @@ namespace MandaiSystem
                                     { "sourceHash", sourceHashHex }
                                 });
                         history.Parameters.Add("@Hash", SqlDbType.Binary, 32).Value = sourceHash;
+                        history.Parameters.Add("@BatchId", SqlDbType.UniqueIdentifier).Value = batchId;
                         importId = Convert.ToInt64(history.ExecuteScalar());
                     }
 
                     using (var bulkCopy = new SqlBulkCopy(
                         connection, SqlBulkCopyOptions.CheckConstraints, transaction))
-                    using (var records = BuildMarket2DataTable(importId, preview.Rows.Where(row => row.Valid)))
+                    using (var records = BuildMarket2StagingDataTable(batchId, preview.Rows))
                     {
-                        bulkCopy.DestinationTableName = "dbo.Market2MasterRecords";
+                        bulkCopy.DestinationTableName = "dbo.ExcelImportStaging";
                         foreach (DataColumn column in records.Columns)
                             bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
                         bulkCopy.WriteToServer(records);
@@ -770,53 +825,56 @@ namespace MandaiSystem
             }
         }
 
-        static DataTable BuildMarket2DataTable(long importId,
+        static DataTable BuildMarket2StagingDataTable(Guid batchId,
             IEnumerable<ExcelMasterService.Market2PreviewRow> rows)
         {
             var table = new DataTable();
-            table.Columns.Add("ImportId", typeof(long));
-            table.Columns.Add("SourceSheet", typeof(string));
-            table.Columns.Add("ExcelRowNumber", typeof(int));
-            table.Columns.Add("RecordKind", typeof(string));
-            table.Columns.Add("SourceId", typeof(string));
-            table.Columns.Add("SrNo", typeof(string));
-            table.Columns.Add("MandaiCode", typeof(string));
-            table.Columns.Add("GalaOteNumber", typeof(string));
-            table.Columns.Add("PTNNumber", typeof(string));
-            table.Columns.Add("FirstNameMr", typeof(string));
-            table.Columns.Add("MiddleNameMr", typeof(string));
-            table.Columns.Add("LastNameMr", typeof(string));
-            table.Columns.Add("BusinessType", typeof(string));
-            table.Columns.Add("MonthlyRent", typeof(decimal));
-            table.Columns.Add("PreviousRent", typeof(decimal));
-            table.Columns.Add("PreviousCst", typeof(decimal));
-            table.Columns.Add("PreviousGst", typeof(decimal));
-            table.Columns.Add("PreviousParvanaFee", typeof(decimal));
-            table.Columns.Add("PreviousSevakar", typeof(decimal));
-            table.Columns.Add("PreviousTotal", typeof(decimal));
-            table.Columns.Add("CurrentRent", typeof(decimal));
-            table.Columns.Add("CurrentCst", typeof(decimal));
-            table.Columns.Add("CurrentGst", typeof(decimal));
-            table.Columns.Add("CurrentParvanaFee", typeof(decimal));
-            table.Columns.Add("CurrentSevakar", typeof(decimal));
-            table.Columns.Add("CurrentTotal", typeof(decimal));
-            table.Columns.Add("GalaArea", typeof(decimal));
-            table.Columns.Add("GalaAreaUnit", typeof(string));
-            table.Columns.Add("RawDataJson", typeof(string));
+            table.Columns.Add("BatchId", typeof(Guid));
+            table.Columns.Add("WorksheetName", typeof(string));
+            table.Columns.Add("WorksheetRow", typeof(int));
+            table.Columns.Add("RecordJson", typeof(string));
+            table.Columns.Add("IsValid", typeof(bool));
+            table.Columns.Add("IsImported", typeof(bool));
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
 
             foreach (var row in rows)
             {
+                object rawData = string.IsNullOrWhiteSpace(row.RawDataJson)
+                    ? null
+                    : serializer.DeserializeObject(row.RawDataJson);
+                var record = new Dictionary<string, object>
+                {
+                    { "RecordKind", row.RecordKind },
+                    { "SourceId", row.SourceId },
+                    { "SrNo", row.SrNo },
+                    { "MandaiCode", row.MandaiCode },
+                    { "GalaOteNumber", row.GalaOteNumber },
+                    { "PTNNumber", row.PTNNumber },
+                    { "FirstNameMr", row.FirstNameMr },
+                    { "MiddleNameMr", row.MiddleNameMr },
+                    { "LastNameMr", row.LastNameMr },
+                    { "BusinessType", row.BusinessType },
+                    { "MonthlyRent", row.MonthlyRent },
+                    { "PreviousRent", row.PreviousRent },
+                    { "PreviousCst", row.PreviousCst },
+                    { "PreviousGst", row.PreviousGst },
+                    { "PreviousParvanaFee", row.PreviousParvanaFee },
+                    { "PreviousSevakar", row.PreviousSevakar },
+                    { "PreviousTotal", row.PreviousTotal },
+                    { "CurrentRent", row.CurrentRent },
+                    { "CurrentCst", row.CurrentCst },
+                    { "CurrentGst", row.CurrentGst },
+                    { "CurrentParvanaFee", row.CurrentParvanaFee },
+                    { "CurrentSevakar", row.CurrentSevakar },
+                    { "CurrentTotal", row.CurrentTotal },
+                    { "GalaArea", row.GalaArea },
+                    { "GalaAreaUnit", row.GalaAreaUnit },
+                    { "RawDataJson", rawData },
+                    { "Warnings", row.Warnings }
+                };
                 table.Rows.Add(
-                    importId, row.SourceSheet, row.ExcelRow, row.RecordKind,
-                    DbValue(row.SourceId), DbValue(row.SrNo), DbValue(row.MandaiCode),
-                    DbValue(row.GalaOteNumber), DbValue(row.PTNNumber), DbValue(row.FirstNameMr),
-                    DbValue(row.MiddleNameMr), DbValue(row.LastNameMr), DbValue(row.BusinessType),
-                    DbValue(row.MonthlyRent), DbValue(row.PreviousRent), DbValue(row.PreviousCst),
-                    DbValue(row.PreviousGst), DbValue(row.PreviousParvanaFee), DbValue(row.PreviousSevakar),
-                    DbValue(row.PreviousTotal), DbValue(row.CurrentRent), DbValue(row.CurrentCst),
-                    DbValue(row.CurrentGst), DbValue(row.CurrentParvanaFee), DbValue(row.CurrentSevakar),
-                    DbValue(row.CurrentTotal), DbValue(row.GalaArea), DbValue(row.GalaAreaUnit),
-                    row.RawDataJson ?? "{}");
+                    batchId, row.SourceSheet, row.ExcelRow, serializer.Serialize(record),
+                    row.Valid, row.Valid);
             }
             return table;
         }
@@ -1201,7 +1259,7 @@ namespace MandaiSystem
 
         void LoadMarket2Records()
         {
-            string sql =
+            string sql = Market2RowsCte +
                 @"SELECT r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.MandaiCode,r.GalaOteNumber,
                          r.PTNNumber,r.FirstNameMr,r.BusinessType,r.PreviousTotal,r.CurrentTotal,r.GalaArea,
                          CASE WHEN r.RecordKind NOT IN ('Gale','Ota') THEN 'Not applicable'
@@ -1212,7 +1270,7 @@ namespace MandaiSystem
                               ELSE 'Ambiguous match' END AS MandaiMatchStatus,
                          mandai.FirstNameMr AS MatchedFirstNameMr,
                          mandai.BusinessType AS MatchedBusinessType
-                  FROM dbo.Market2MasterRecords r
+                  FROM Market2Rows r
                   OUTER APPLY (
                       SELECT COUNT(*) AS MatchCount, MIN(c.CustomerMasterId) AS CustomerMasterId
                       FROM dbo.GaleOtaCustomerMaster c
@@ -1249,6 +1307,7 @@ namespace MandaiSystem
         protected void btnExportMarket2_Click(object sender, EventArgs e)
         {
             var table = Database.Table(
+                Market2RowsCte +
                 @"SELECT r.ImportId,r.SourceSheet,r.ExcelRowNumber,r.RecordKind,r.SourceId,r.SrNo,r.MandaiCode,
                          r.GalaOteNumber,r.PTNNumber,r.FirstNameMr,r.MiddleNameMr,r.LastNameMr,r.BusinessType,
                          r.MonthlyRent,r.PreviousRent,r.PreviousCst,r.PreviousGst,r.PreviousParvanaFee,
@@ -1266,7 +1325,7 @@ namespace MandaiSystem
                          mandai.MiddleNameMr AS MatchedMiddleNameMr,
                          mandai.LastNameMr AS MatchedLastNameMr,
                          mandai.BusinessType AS MatchedBusinessType
-                  FROM dbo.Market2MasterRecords r
+                  FROM Market2Rows r
                   OUTER APPLY (
                       SELECT COUNT(*) AS MatchCount, MIN(c.CustomerMasterId) AS CustomerMasterId
                       FROM dbo.GaleOtaCustomerMaster c

@@ -22,14 +22,15 @@ namespace MandaiSystem
         void LoadReceipt()
         {
             var table = Database.Table(
-                @"SELECT r.*,COALESCE(rs.PreviousPendingAmount,0) AS PreviousPendingAmount,
-                         COALESCE(rs.CurrentAmount,r.TotalAmount) AS CurrentAmount,
+                @"SELECT r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
+                         r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
+                         r.ApplicantAddress,r.Particulars,
+                         COALESCE(r.PreviousPendingAmount,0) AS PreviousPendingAmount,
+                         COALESCE(r.CurrentAmount,r.TotalAmount) AS CurrentAmount,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,u.FullName AS EmployeeName,
                          rt.TypeName,p.OtaGaleNo,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
-                         pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
-                         (SELECT TOP 1 Particulars FROM ReceiptDetails d
-                          WHERE d.ReceiptId=r.ReceiptId ORDER BY d.ReceiptDetailId) AS Particulars
-                  FROM Receipts r
+                         pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr
+                  FROM New_Receipts r
                   INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                   INNER JOIN Markets m ON m.MarketId=r.MarketId
                   INNER JOIN Users u ON u.UserId=r.EmployeeUserId
@@ -38,7 +39,6 @@ namespace MandaiSystem
                   LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
                   LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
-                  LEFT JOIN ReceiptSettlement rs ON rs.ReceiptId=r.ReceiptId
                   WHERE r.ReceiptId=@Id AND r.IsDeleted=0",
                 new SqlParameter("@Id", ReceiptId));
             if (table.Rows.Count == 0)
@@ -153,7 +153,7 @@ namespace MandaiSystem
                     string previousStatus;
                     string receiptNumber;
                     decimal totalAmount;
-                    using (var get = new SqlCommand("SELECT ReceiptNumber,Status,MarketId,FinancialYear,TotalAmount FROM Receipts WHERE ReceiptId=@Id", connection, transaction))
+                    using (var get = new SqlCommand("SELECT ReceiptNumber,Status,MarketId,FinancialYear,TotalAmount FROM New_Receipts WHERE ReceiptId=@Id", connection, transaction))
                     {
                         get.Parameters.AddWithValue("@Id", ReceiptId);
                         using (var reader = get.ExecuteReader())
@@ -168,7 +168,7 @@ namespace MandaiSystem
                     }
 
                     using (var update = new SqlCommand(
-                        @"UPDATE Receipts SET Status='Void',VoidReason='Voided from department panel',
+                        @"UPDATE New_Receipts SET Status='Void',VoidReason='Voided from department panel',
                           VoidedBy=@UserId,UpdatedAt=SYSUTCDATETIME() WHERE ReceiptId=@Id",
                         connection, transaction))
                     { update.Parameters.AddWithValue("@UserId", Security.CurrentUserId()); update.Parameters.AddWithValue("@Id", ReceiptId); update.ExecuteNonQuery(); }

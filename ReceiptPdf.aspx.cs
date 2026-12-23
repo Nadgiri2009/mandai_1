@@ -97,13 +97,12 @@ namespace MandaiSystem
                 hash = sha.ComputeHash(Encoding.UTF8.GetBytes(token));
 
             var table = LoadReceipt(
-                @"INNER JOIN ReceiptDownloadTokens t ON t.ReceiptId=r.ReceiptId
-                    AND t.TokenHash=@TokenHash AND t.ExpiresAt>SYSUTCDATETIME()
-                  WHERE r.Status='Paid' AND r.IsDeleted=0",
+                @"WHERE r.TokenHash=@TokenHash AND r.TokenExpiresAt>SYSUTCDATETIME()
+                    AND r.Status='Paid' AND r.IsDeleted=0",
                 new SqlParameter("@TokenHash", SqlDbType.VarBinary, 32) { Value = hash });
             if (table.Rows.Count > 0)
                 Database.Execute(
-                    @"UPDATE ReceiptDownloadTokens SET LastDownloadedAt=SYSUTCDATETIME()
+                    @"UPDATE New_Receipts SET LastDownloadedAt=SYSUTCDATETIME()
                       WHERE TokenHash=@TokenHash",
                     new SqlParameter("@TokenHash", SqlDbType.VarBinary, 32) { Value = hash });
             return table;
@@ -121,15 +120,14 @@ namespace MandaiSystem
             return Database.Table(
                 @"SELECT TOP 1 r.ReceiptId,r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
-                         COALESCE(rs.PreviousPendingAmount,0) AS PreviousPendingAmount,
-                         COALESCE(rs.CurrentAmount,r.TotalAmount) AS CurrentAmount,
+                         COALESCE(r.PreviousPendingAmount,0) AS PreviousPendingAmount,
+                         COALESCE(r.CurrentAmount,r.TotalAmount) AS CurrentAmount,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,rt.TypeName,
                          u.FullName AS EmployeeName,p.OtaGaleNo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          fp.LicenseValidFrom,fp.LicenseValidTo,fp.BusinessType,r.ApplicantAddress,
-                         (SELECT TOP 1 Particulars FROM ReceiptDetails d
-                          WHERE d.ReceiptId=r.ReceiptId ORDER BY d.ReceiptDetailId) AS Particulars
-                  FROM Receipts r
+                         r.Particulars AS Particulars
+                  FROM New_Receipts r
                   INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                   INNER JOIN Markets m ON m.MarketId=r.MarketId
                   INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
@@ -138,7 +136,6 @@ namespace MandaiSystem
                   LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
                   LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
-                  LEFT JOIN ReceiptSettlement rs ON rs.ReceiptId=r.ReceiptId
                   " + filter,
                 parameters);
         }
@@ -147,7 +144,7 @@ namespace MandaiSystem
         {
             return Convert.ToInt32(Database.Scalar(
                 @"SELECT COUNT(*)
-                  FROM Receipts r
+                  FROM New_Receipts r
                   WHERE r.ReceiptId=@ReceiptId
                     AND (
                         @Role IN ('SuperAdmin','Admin','Auditor','Market Supervisor')

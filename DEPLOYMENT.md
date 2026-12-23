@@ -16,19 +16,26 @@ This project uses one classic ASP.NET Web Forms application:
    and existing installations to add the Peth, Zone, Gale/Ota, receipt-reference,
    and import-history schema. Existing Peth rows with missing source IDs or names
    stop the migration for manual review rather than receiving placeholder data.
-   Run `database/receipt_settlement.sql` after the Peth/Gale/Ota migration to
-   create the receipt-settlement table and outstanding-balance index when absent.
-   For an existing installation, run `database/ota_gale_parvana_configuration.sql`
-   to add the configurable OTA/Gale Parvana fee (initial value: ₹10), and
-   `database/pending_online_receipts.sql` to prepare online payment attempts
-   without creating receipt records before payment succeeds. Run
+   On a database that still uses the original separate receipt/payment tables,
+   run `database/receipt_settlement.sql`, `database/ota_gale_parvana_configuration.sql`,
+   and `database/pending_online_receipts.sql` as documented by that schema.
+   Do not run those separate-table scripts against the manually consolidated
+   `MandaiSystemDb`. After taking a fresh backup of that database, run
+   `database/merged_receipts_app_binding.sql` to add the receipt-token columns
+   and copy existing receipt headers into `New_Receipts`. It retains the old
+   `Receipts` rows and verifies the copied fields; it does not recreate payment,
+   detail, or fee-configuration data that is absent from the current database.
+   Enter the approved OTA/Gale Parvana fee in Master Management before issuing
+   those receipt types. Run
    `database/otp_sms_rate_limit.sql` to add OTP request tracking to an existing
    database. Run
    `database/audit_log_enhancements.sql` to add audit metadata and enforce
    append-only audit entries. To enable the Market-2 source-data import and
    backend browsing/export, run `database/market2_master.sql` after
-   `database/peth_gale_ota_masters.sql`. This is an additive migration for
-   `MandaiSystemDb`; do not run it against a different database.
+   `database/peth_gale_ota_masters.sql`. It adds import-hash/batch linkage to
+   `MasterImportHistory` and reuses `ExcelImportBatch`/`ExcelImportStaging`;
+   it does not create a Market-2-specific table. This migration is restricted
+   to `MandaiSystemDb`.
 4. Copy `ConnectionStrings.config.example` to `ConnectionStrings.config` beside
    `Web.config` and set the SQL Server connection string there.
    `ConnectionStrings.config` is excluded from source control; create it from
