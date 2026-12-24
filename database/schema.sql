@@ -310,7 +310,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.OtaGaleParvanaConfiguration WHERE Configuration
     INSERT INTO dbo.OtaGaleParvanaConfiguration(ConfigurationId, ParvanaFeeAmount)
     VALUES (1, 10.00);
 
-CREATE TABLE OtaGaleParvanaFeeHistory (
+CREATE TABLE dbo.OtaGaleParvanaFeeHistory (
     HistoryId BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     PreviousFeeAmount DECIMAL(10,2) NOT NULL,
     NewFeeAmount DECIMAL(10,2) NOT NULL,
@@ -321,7 +321,7 @@ CREATE TABLE OtaGaleParvanaFeeHistory (
     )
 );
 CREATE INDEX IX_OtaGaleParvanaFeeHistory_ChangedAt
-    ON OtaGaleParvanaFeeHistory(ChangedAt DESC, HistoryId DESC);
+    ON dbo.OtaGaleParvanaFeeHistory(ChangedAt DESC, HistoryId DESC);
 
 -- ============================================================
 -- RBAC, administrator, and market officer setup

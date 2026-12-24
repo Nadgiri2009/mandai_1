@@ -4,7 +4,7 @@
 </asp:Content>
 <asp:Content ID="Content1" ContentPlaceHolderID="MainContent" runat="server">
     <h1>New Receipt</h1>
-    <p class="muted">Market, GST rate, and rate card are looked up from configured master data.</p>
+    <p class="muted">Entering a PTN loads its latest imported Market-2 details and rates. Administrators can adjust the suggested base amount when needed.</p>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <asp:Panel runat="server" ID="pnlForm" CssClass="card">
         <asp:Panel runat="server" ID="pnlCustomerIdentity" CssClass="field receipt-ptn-top">

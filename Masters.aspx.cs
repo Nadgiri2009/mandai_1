@@ -66,7 +66,7 @@ namespace MandaiSystem
         void LoadOtaGaleFee()
         {
             object fee = Database.Scalar(
-                "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
+                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
             if (fee == null || fee == DBNull.Value)
                 txtOtaGaleFee.Text = "";
             else
@@ -77,13 +77,12 @@ namespace MandaiSystem
         void LoadOtaGaleFeeHistory()
         {
             gvOtaGaleFeeHistory.DataSource = Database.Table(
-                @"SELECT ROW_NUMBER() OVER (ORDER BY h.ActionAt DESC,h.RecordId DESC) AS SerialNumber,
-                         h.PreviousFeeAmount,h.NewFeeAmount,h.ActionAt AS ChangedAt,
+                @"SELECT ROW_NUMBER() OVER (ORDER BY h.ChangedAt DESC,h.HistoryId DESC) AS SerialNumber,
+                         h.PreviousFeeAmount,h.NewFeeAmount,h.ChangedAt,
                          COALESCE(u.FullName,u.MobileNumber,'Unknown') AS ChangedByName
-                  FROM Ota_Gale h
-                  LEFT JOIN Users u ON u.UserId=h.ActionBy
-                  WHERE h.RecordType='FeeHistory'
-                  ORDER BY h.ActionAt DESC,h.RecordId DESC");
+                  FROM dbo.OtaGaleParvanaFeeHistory h
+                  LEFT JOIN Users u ON u.UserId=h.ChangedBy
+                  ORDER BY h.ChangedAt DESC,h.HistoryId DESC");
             gvOtaGaleFeeHistory.DataBind();
         }
 
@@ -113,7 +112,7 @@ namespace MandaiSystem
                 {
                     decimal previousFee;
                     using (var read = new SqlCommand(
-                        "SELECT ParvanaFeeAmount FROM Ota_Gale WITH (UPDLOCK,HOLDLOCK) WHERE RecordType='Configuration' AND ConfigurationId=1",
+                        "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WITH (UPDLOCK,HOLDLOCK) WHERE ConfigurationId=1",
                         connection, transaction))
                     {
                         object current = read.ExecuteScalar();
@@ -125,8 +124,8 @@ namespace MandaiSystem
                     if (created)
                     {
                         using (var insert = new SqlCommand(
-                            @"INSERT INTO Ota_Gale(RecordType,ConfigurationId,ParvanaFeeAmount,ActionBy)
-                              VALUES('Configuration',1,@Fee,@UserId)",
+                            @"INSERT INTO dbo.OtaGaleParvanaConfiguration(ConfigurationId,ParvanaFeeAmount,UpdatedBy)
+                              VALUES(1,@Fee,@UserId)",
                             connection, transaction))
                         {
                             insert.Parameters.Add("@Fee", SqlDbType.Decimal).Precision = 10;
@@ -136,7 +135,7 @@ namespace MandaiSystem
                             insert.ExecuteNonQuery();
                         }
                         AuditLogger.Write(connection, transaction, Context, "CREATE",
-                            "Ota_Gale", "1", "OTA/Gale Parvana fee configured.",
+                            "OtaGaleParvanaConfiguration", "1", "OTA/Gale Parvana fee configured.",
                             null,
                             new System.Collections.Generic.Dictionary<string, object>
                             {
@@ -146,9 +145,9 @@ namespace MandaiSystem
                     else if (changed)
                     {
                         using (var update = new SqlCommand(
-                            @"UPDATE Ota_Gale
-                              SET ParvanaFeeAmount=@Fee,ActionAt=SYSUTCDATETIME(),ActionBy=@UserId
-                              WHERE RecordType='Configuration' AND ConfigurationId=1",
+                            @"UPDATE dbo.OtaGaleParvanaConfiguration
+                              SET ParvanaFeeAmount=@Fee,UpdatedAt=SYSUTCDATETIME(),UpdatedBy=@UserId
+                              WHERE ConfigurationId=1",
                             connection, transaction))
                         {
                             update.Parameters.Add("@Fee", SqlDbType.Decimal).Precision = 10;
@@ -160,8 +159,8 @@ namespace MandaiSystem
                         }
 
                         using (var history = new SqlCommand(
-                            @"INSERT INTO Ota_Gale(RecordType,PreviousFeeAmount,NewFeeAmount,ActionBy)
-                              VALUES('FeeHistory',@PreviousFee,@NewFee,@UserId)",
+                            @"INSERT INTO dbo.OtaGaleParvanaFeeHistory(PreviousFeeAmount,NewFeeAmount,ChangedBy)
+                              VALUES(@PreviousFee,@NewFee,@UserId)",
                             connection, transaction))
                         {
                             history.Parameters.Add("@PreviousFee", SqlDbType.Decimal).Precision = 10;
@@ -175,7 +174,7 @@ namespace MandaiSystem
                         }
 
                         AuditLogger.Write(connection, transaction, Context, "UPDATE",
-                            "Ota_Gale", "1", "OTA/Gale Parvana fee changed.",
+                            "OtaGaleParvanaConfiguration", "1", "OTA/Gale Parvana fee changed.",
                             new System.Collections.Generic.Dictionary<string, object>
                             {
                                 { "feeAmount", previousFee }
@@ -198,7 +197,7 @@ namespace MandaiSystem
             }
             catch (Exception ex)
             {
-                AuditLogger.Write(Context, "UPDATE_FAILED", "Ota_Gale", "1",
+                AuditLogger.Write(Context, "UPDATE_FAILED", "OtaGaleParvanaConfiguration", "1",
                     "OTA/Gale Parvana fee update failed.", null, null, false,
                     "Fee update transaction did not complete.");
                 lblMessage.CssClass = "error";

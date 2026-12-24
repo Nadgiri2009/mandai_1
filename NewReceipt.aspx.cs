@@ -56,6 +56,15 @@ namespace MandaiSystem
         }
 
         [Serializable]
+        private sealed class Market2Rate
+        {
+            public decimal? CurrentRent { get; set; }
+            public decimal? CurrentCst { get; set; }
+            public decimal? CurrentGst { get; set; }
+            public decimal? CurrentParvanaFee { get; set; }
+        }
+
+        [Serializable]
         private sealed class VerifiedRazorpayPayment
         {
             public string OrderId { get; set; }
@@ -332,19 +341,23 @@ namespace MandaiSystem
             }
             else if (key == "ota" || key == "gale")
             {
-                cgstRate = 9m;
-                sgstRate = 9m;
+                Market2Rate market2Rate = ViewState["Market2Rate"] as Market2Rate;
+                cgstRate = GetMarket2RatePercent(
+                    market2Rate == null ? null : market2Rate.CurrentCst,
+                    market2Rate == null ? null : market2Rate.CurrentRent);
+                sgstRate = GetMarket2RatePercent(
+                    market2Rate == null ? null : market2Rate.CurrentGst,
+                    market2Rate == null ? null : market2Rate.CurrentRent);
                 cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
-                sgst = cgst;
-                object configuredFee = Database.Scalar(
-                    "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
-                if (configuredFee == null || configuredFee == DBNull.Value)
+                sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
+                if (market2Rate != null && market2Rate.CurrentParvanaFee.HasValue)
+                    parvana = market2Rate.CurrentParvanaFee.Value;
+                else if (!TryLoadOtaGaleParvanaFee(out parvana))
                 {
                     ShowOtaGaleFeeConfigurationMessage();
                     UpdateFinancialSummaryCurrentAmount(0m);
                     return;
                 }
-                parvana = Convert.ToDecimal(configuredFee);
             }
             else if (key == "receipt" || key == "pheri parvana" || key == "feri parvana")
             {
@@ -380,6 +393,7 @@ namespace MandaiSystem
                 sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
                 parvana = Convert.ToDecimal(gst[0]["ParvanaFeeAmount"]);
             }
+            btnCreate.Enabled = true;
             var total = baseAmount + cgst + sgst + parvana;
             string cgstLabel = key == "hawker" ? "CGST (0%)" : "CGST";
             string sgstLabel = key == "hawker" ? "SGST (0%)" : "SGST";
@@ -406,6 +420,86 @@ namespace MandaiSystem
             ltBreakdown.Text = "<span class=\"error\" role=\"alert\">" +
                 System.Web.HttpUtility.HtmlEncode(message) + "</span>";
             btnCreate.Enabled = false;
+        }
+
+        static decimal GetMarket2RatePercent(decimal? amount, decimal? baseAmount)
+        {
+            if (!amount.HasValue || !baseAmount.HasValue || baseAmount.Value <= 0m)
+                return 9m;
+            return Math.Round(amount.Value / baseAmount.Value * 100m, 2,
+                MidpointRounding.AwayFromZero);
+        }
+
+        static bool TryLoadOtaGaleParvanaFee(out decimal fee)
+        {
+            object configuredFee = Database.Scalar(
+                "SELECT ParvanaFeeAmount FROM dbo.OtaGaleParvanaConfiguration WHERE ConfigurationId=1");
+            if (configuredFee == null || configuredFee == DBNull.Value)
+            {
+                fee = 0m;
+                return false;
+            }
+            fee = Convert.ToDecimal(configuredFee);
+            return true;
+        }
+
+        Market2Rate LoadMarket2Rate(string ptnNumber, string sourceType, string propertyNumber)
+        {
+            if (string.IsNullOrWhiteSpace(ptnNumber) ||
+                (sourceType != "Ota" && sourceType != "Gale"))
+                return null;
+
+            var matches = Database.Table(
+                @";WITH LatestMarket2Import AS
+                  (
+                      SELECT TOP 1 h.ImportId
+                      FROM dbo.MasterImportHistory h
+                      INNER JOIN dbo.ExcelImportBatch b
+                        ON b.BatchId=h.BatchId AND b.Status='Imported'
+                      WHERE h.MasterType='Market2' AND h.Status='Committed'
+                      ORDER BY h.ImportId DESC
+                  )
+                  SELECT TOP 2
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentRent')) AS CurrentRent,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentCst')) AS CurrentCst,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentGst')) AS CurrentGst,
+                         TRY_CONVERT(DECIMAL(18,2),JSON_VALUE(s.RecordJson,'$.CurrentParvanaFee')) AS CurrentParvanaFee
+                  FROM dbo.ExcelImportStaging s
+                  INNER JOIN dbo.MasterImportHistory h ON h.BatchId=s.BatchId
+                  INNER JOIN LatestMarket2Import latest ON latest.ImportId=h.ImportId
+                  WHERE s.IsValid=1 AND s.IsImported=1 AND h.MasterType='Market2'
+                    AND h.Status='Committed'
+                    AND JSON_VALUE(s.RecordJson,'$.RecordKind')=@SourceType
+                    AND NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.PTNNumber'))),'')=@PTNNumber
+                    AND (@PropertyNumber IS NULL OR
+                         NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.GalaOteNumber'))),'')=@PropertyNumber)
+                  ORDER BY s.WorksheetRow",
+                new SqlParameter("@SourceType", SqlDbType.VarChar, 10) { Value = sourceType },
+                new SqlParameter("@PTNNumber", SqlDbType.NVarChar, 30) { Value = ptnNumber.Trim() },
+                new SqlParameter("@PropertyNumber", SqlDbType.NVarChar, 30)
+                {
+                    Value = string.IsNullOrWhiteSpace(propertyNumber)
+                        ? (object)DBNull.Value
+                        : propertyNumber.Trim()
+                });
+            if (matches.Rows.Count != 1)
+                return null;
+
+            DataRow row = matches.Rows[0];
+            return new Market2Rate
+            {
+                CurrentRent = DbDecimal(row["CurrentRent"]),
+                CurrentCst = DbDecimal(row["CurrentCst"]),
+                CurrentGst = DbDecimal(row["CurrentGst"]),
+                CurrentParvanaFee = DbDecimal(row["CurrentParvanaFee"])
+            };
+        }
+
+        static decimal? DbDecimal(object value)
+        {
+            return value == null || value == DBNull.Value
+                ? (decimal?)null
+                : Convert.ToDecimal(value);
         }
 
         protected void txtCustomerPtn_TextChanged(object sender, EventArgs e)
@@ -460,6 +554,14 @@ namespace MandaiSystem
             txtMobile.Text = mobile ?? "";
             txtProperty.Text = propertyNumber ?? "";
             txtCustomerBusinessType.Text = DbText(customer["BusinessType"]) ?? "";
+            ViewState["Market2Rate"] = LoadMarket2Rate(
+                txtCustomerPtn.Text,
+                DbText(customer["SourceType"]),
+                txtProperty.Text);
+            Market2Rate market2Rate = ViewState["Market2Rate"] as Market2Rate;
+            if (market2Rate != null && market2Rate.CurrentRent.HasValue &&
+                market2Rate.CurrentRent.Value > 0m)
+                txtBaseAmount.Text = market2Rate.CurrentRent.Value.ToString("0.00", CultureInfo.InvariantCulture);
             hfCustomerId.Value = customerId.HasValue ? customerId.Value.ToString(CultureInfo.InvariantCulture) : "";
             hfPropertyId.Value = propertyId.HasValue
                 ? propertyId.Value.ToString(CultureInfo.InvariantCulture)
@@ -496,6 +598,7 @@ namespace MandaiSystem
 
         void ClearCustomerLookupDetails()
         {
+            ViewState.Remove("Market2Rate");
             txtGaleNumber.Text = "";
             txtProperty.Text = "";
             txtMobile.Text = "";
@@ -1186,16 +1289,24 @@ namespace MandaiSystem
             }
             else if (key == "ota" || key == "gale")
             {
-                cgst = Math.Round(baseAmount * 9m / 100m, 2);
-                sgst = cgst;
-                object configuredFee = Database.Scalar(
-                    "SELECT ParvanaFeeAmount FROM Ota_Gale WHERE RecordType='Configuration' AND ConfigurationId=1");
-                if (configuredFee == null || configuredFee == DBNull.Value)
+                string sourceType = key == "ota" ? "Ota" : "Gale";
+                Market2Rate market2Rate = LoadMarket2Rate(
+                    txtCustomerPtn.Text.Trim(), sourceType, txtProperty.Text.Trim());
+                decimal cgstRate = GetMarket2RatePercent(
+                    market2Rate == null ? null : market2Rate.CurrentCst,
+                    market2Rate == null ? null : market2Rate.CurrentRent);
+                decimal sgstRate = GetMarket2RatePercent(
+                    market2Rate == null ? null : market2Rate.CurrentGst,
+                    market2Rate == null ? null : market2Rate.CurrentRent);
+                cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
+                sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
+                if (market2Rate != null && market2Rate.CurrentParvanaFee.HasValue)
+                    parvana = market2Rate.CurrentParvanaFee.Value;
+                else if (!TryLoadOtaGaleParvanaFee(out parvana))
                 {
                     ShowOtaGaleFeeConfigurationMessage();
                     return;
                 }
-                parvana = Convert.ToDecimal(configuredFee);
             }
             else if (isPheriParvana)
             {

@@ -162,8 +162,9 @@
     <asp:Panel runat="server" ID="pnlMarket2" Visible="false" CssClass="card">
         <h2>Market-2 Workbook Data</h2>
         <p class="muted">
-            Upload the Market-2 workbook to store its typed records and unlabelled-sheet values in SQL.
-            Amounts are retained as source data and do not change receipt calculations.
+            Upload the Market-2 workbook to store its typed records. On New Receipt, entering a PTN
+            preloads the matching current rent, GST rates, and Parvana fee; administrators can adjust
+            the suggested base amount for the specific circumstances.
         </p>
         <asp:FileUpload runat="server" ID="fuMarket2" accept=".xlsx" />
         <asp:Button runat="server" ID="btnPreviewMarket2" CssClass="button" Text="Preview Market-2 Excel" OnClick="btnPreviewMarket2_Click" />
