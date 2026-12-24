@@ -323,6 +323,7 @@ namespace MandaiSystem
             }
             decimal cgst, sgst, parvana;
             decimal cgstRate = 0m, sgstRate = 0m, fixedCgst = 0m, fixedSgst = 0m;
+            bool hasConfiguredCgstRate = false, hasConfiguredSgstRate = false;
             string calculationMode = "percent";
             if (key == "hawker")
             {
@@ -345,6 +346,10 @@ namespace MandaiSystem
             else if (key == "ota" || key == "gale")
             {
                 Market2Rate market2Rate = ViewState["Market2Rate"] as Market2Rate;
+                hasConfiguredCgstRate = market2Rate != null && market2Rate.CurrentCst.HasValue &&
+                    market2Rate.CurrentRent.HasValue && market2Rate.CurrentRent.Value > 0m;
+                hasConfiguredSgstRate = market2Rate != null && market2Rate.CurrentGst.HasValue &&
+                    market2Rate.CurrentRent.HasValue && market2Rate.CurrentRent.Value > 0m;
                 cgstRate = GetMarket2RatePercent(
                     market2Rate == null ? null : market2Rate.CurrentCst,
                     market2Rate == null ? null : market2Rate.CurrentRent);
@@ -392,14 +397,24 @@ namespace MandaiSystem
                 }
                 cgstRate = Convert.ToDecimal(gst[0]["CGSTPercent"]);
                 sgstRate = Convert.ToDecimal(gst[0]["SGSTPercent"]);
+                hasConfiguredCgstRate = true;
+                hasConfiguredSgstRate = true;
                 cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
                 sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
                 parvana = Convert.ToDecimal(gst[0]["ParvanaFeeAmount"]);
             }
             btnCreate.Enabled = true;
             var total = baseAmount + cgst + sgst + parvana;
-            string cgstLabel = key == "hawker" ? "CGST (0%)" : "CGST";
-            string sgstLabel = key == "hawker" ? "SGST (0%)" : "SGST";
+            string cgstLabel = key == "hawker"
+                ? "CGST (0%)"
+                : calculationMode == "percent" && hasConfiguredCgstRate
+                    ? "CGST (" + cgstRate.ToString("0.##", CultureInfo.InvariantCulture) + "%)"
+                    : "CGST";
+            string sgstLabel = key == "hawker"
+                ? "SGST (0%)"
+                : calculationMode == "percent" && hasConfiguredSgstRate
+                    ? "SGST (" + sgstRate.ToString("0.##", CultureInfo.InvariantCulture) + "%)"
+                    : "SGST";
             ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
                 "<div class=\"field receipt-amount-field\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:G29}\" data-sgst-rate=\"{2:G29}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
@@ -409,7 +424,7 @@ namespace MandaiSystem
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
                 "<div class=\"field receipt-amount-field\"><label>Fee</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"fee\" aria-live=\"polite\">{8:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">=</span>" +
-                "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Total</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
+                "<div class=\"field receipt-amount-field receipt-amount-total\"><label>Current Amount</label><output class=\"receipt-amount-value\">&#8377;<span id=\"currentAmountSummary\" data-breakdown-value=\"total\" aria-live=\"polite\">{9:N2}</span></output></div>",
                 calculationMode, cgstRate, sgstRate, fixedCgst, fixedSgst, parvana,
                 cgst, sgst, parvana, total, cgstLabel, sgstLabel);
             UpdateFinancialSummaryCurrentAmount(total);
@@ -453,7 +468,9 @@ namespace MandaiSystem
         Market2Rate LoadMarket2Rate(string ptnNumber, string sourceType, string propertyNumber)
         {
             if (string.IsNullOrWhiteSpace(ptnNumber) ||
-                (sourceType != "Ota" && sourceType != "Gale"))
+                (!string.Equals(sourceType, "Ota", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(sourceType, "Gale", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(sourceType, "Khulijaga", StringComparison.OrdinalIgnoreCase)))
                 return null;
 
             var matches = Database.Table(
@@ -478,7 +495,7 @@ namespace MandaiSystem
                     AND h.Status='Committed'
                     AND JSON_VALUE(s.RecordJson,'$.RecordKind')=@SourceType
                     AND NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.PTNNumber'))),'')=@PTNNumber
-                    AND (@PropertyNumber IS NULL OR
+                    AND (@SourceType<>'Ota' OR @PropertyNumber IS NULL OR
                          NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.GalaOteNumber'))),'')=@PropertyNumber)
                   ORDER BY s.WorksheetRow",
                 new SqlParameter("@SourceType", SqlDbType.VarChar, 10) { Value = sourceType },
@@ -529,12 +546,39 @@ namespace MandaiSystem
             if (customer == null)
             {
                 lblMessage.CssClass = "error";
+                bool hasMarket2Match = false;
+                if (matches.Columns.Contains("IsMarket2"))
+                {
+                    foreach (DataRow match in matches.Rows)
+                    {
+                        if (match["IsMarket2"] != DBNull.Value &&
+                            Convert.ToBoolean(match["IsMarket2"]))
+                        {
+                            hasMarket2Match = true;
+                            break;
+                        }
+                    }
+                }
                 lblMessage.Text = matches.Rows.Count == 0
                     ? "No active customer record was found for this PTN Number."
-                    : "This PTN Number has multiple customer or property mappings. Verify the Market, Receipt Type, and existing property number.";
+                    : hasMarket2Match
+                        ? "Multiple Market-2 records match this PTN. Verify the source category and identification number before continuing."
+                        : "This PTN Number has multiple customer or property mappings. Verify the Market and existing property number.";
                 return;
             }
 
+            string recordType = DbText(customer["SourceType"]);
+            if (!string.IsNullOrWhiteSpace(recordType))
+            {
+                pnlRecordType.Visible = true;
+                ltRecordType.Text = System.Web.HttpUtility.HtmlEncode(recordType);
+                string sourceSheet = matches.Columns.Contains("SourceSheet")
+                    ? DbText(customer["SourceSheet"])
+                    : null;
+                ltRecordSheet.Text = string.IsNullOrWhiteSpace(sourceSheet)
+                    ? ""
+                    : "Source worksheet: " + System.Web.HttpUtility.HtmlEncode(sourceSheet);
+            }
             string mobile = DbText(customer["MobileNumber"]);
             int? customerId = DbInt(customer["CustomerId"]);
             int? propertyId = DbInt(customer["PropertyId"]);
@@ -606,6 +650,9 @@ namespace MandaiSystem
         void ClearCustomerLookupDetails()
         {
             ViewState.Remove("Market2Rate");
+            pnlRecordType.Visible = false;
+            ltRecordType.Text = "";
+            ltRecordSheet.Text = "";
             txtGaleNumber.Text = "";
             txtProperty.Text = "";
             txtMobile.Text = "";
@@ -626,53 +673,48 @@ namespace MandaiSystem
             foreach (DataRow row in matches.Rows)
                 candidates.Add(row);
 
-            string typeName = ddlType.SelectedItem == null
-                ? ""
-                : ddlType.SelectedItem.Text.Trim().ToLowerInvariant();
-            string sourceType = typeName == "ota" ? "Ota" : typeName == "gale" ? "Gale" : "";
-            string numberColumn = sourceType == "Ota" ? "OtaNumber" :
-                sourceType == "Gale" ? "GaleNumber" : "";
-            if (!string.IsNullOrEmpty(numberColumn))
+            if (matches.Columns.Contains("IsMarket2"))
             {
-                var mappedCandidates = new List<DataRow>();
+                var market2Candidates = new List<DataRow>();
                 foreach (DataRow row in candidates)
-                    if (!string.IsNullOrWhiteSpace(DbText(row[numberColumn])))
-                        mappedCandidates.Add(row);
-                if (mappedCandidates.Count > 0)
-                    candidates = mappedCandidates;
-                else
                 {
-                    var sourceCandidates = new List<DataRow>();
-                    foreach (DataRow row in candidates)
-                        if (string.Equals(DbText(row["SourceType"]), sourceType,
-                            StringComparison.OrdinalIgnoreCase))
-                            sourceCandidates.Add(row);
-                    if (sourceCandidates.Count > 0)
-                        candidates = sourceCandidates;
+                    if (row["IsMarket2"] != DBNull.Value &&
+                        Convert.ToBoolean(row["IsMarket2"]))
+                        market2Candidates.Add(row);
                 }
+                if (market2Candidates.Count > 0)
+                    return market2Candidates.Count == 1 ? market2Candidates[0] : null;
             }
 
+            var sourceTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var customerIds = new HashSet<string>(StringComparer.Ordinal);
             var propertyIds = new HashSet<string>(StringComparer.Ordinal);
             var identificationNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (DataRow row in candidates)
             {
+                string sourceType = DbText(row["SourceType"]);
+                if (!string.IsNullOrWhiteSpace(sourceType))
+                    sourceTypes.Add(sourceType);
+                string numberColumn = string.Equals(sourceType, "Ota", StringComparison.OrdinalIgnoreCase)
+                    ? "OtaNumber"
+                    : string.Equals(sourceType, "Gale", StringComparison.OrdinalIgnoreCase)
+                        ? "GaleNumber"
+                        : "";
+                string identificationNumber = string.IsNullOrEmpty(numberColumn)
+                    ? null
+                    : DbText(row[numberColumn]);
+                if (string.IsNullOrWhiteSpace(identificationNumber))
+                    identificationNumber = DbText(row["PropertyNumber"]);
+                if (!string.IsNullOrWhiteSpace(identificationNumber))
+                    identificationNumbers.Add(identificationNumber);
                 int? customerId = DbInt(row["CustomerId"]);
                 int? propertyId = DbInt(row["PropertyId"]);
                 if (customerId.HasValue)
                     customerIds.Add(customerId.Value.ToString(CultureInfo.InvariantCulture));
                 if (propertyId.HasValue)
                     propertyIds.Add(propertyId.Value.ToString(CultureInfo.InvariantCulture));
-                if (!string.IsNullOrEmpty(numberColumn))
-                {
-                    string number = DbText(row[numberColumn]);
-                    if (string.IsNullOrWhiteSpace(number))
-                        number = DbText(row["PropertyNumber"]);
-                    if (!string.IsNullOrWhiteSpace(number))
-                        identificationNumbers.Add(number);
-                }
             }
-            if (customerIds.Count > 1 || propertyIds.Count > 1 ||
+            if (sourceTypes.Count > 1 || customerIds.Count > 1 || propertyIds.Count > 1 ||
                 identificationNumbers.Count > 1)
                 return null;
 
@@ -692,8 +734,6 @@ namespace MandaiSystem
                 if (!string.IsNullOrWhiteSpace(DbText(row["FirstNameMr"])) ||
                     !string.IsNullOrWhiteSpace(DbText(row["MiddleNameMr"])) ||
                     !string.IsNullOrWhiteSpace(DbText(row["LastNameMr"]))) score++;
-                if (!string.IsNullOrEmpty(numberColumn) &&
-                    !string.IsNullOrWhiteSpace(DbText(row[numberColumn]))) score += 2;
                 if (score > bestScore)
                 {
                     best = row;
@@ -825,12 +865,7 @@ namespace MandaiSystem
                     CustomerSearchParameters(search, like, searchType, marketId)), true, MissingSchemaAction.Add);
             }
 
-            string sourceType = ddlType.SelectedItem == null
-                ? ""
-                : ddlType.SelectedItem.Text.Trim();
-            if (searchType == "PTN" &&
-                (sourceType.Equals("Gale", StringComparison.OrdinalIgnoreCase) ||
-                 sourceType.Equals("Ota", StringComparison.OrdinalIgnoreCase)))
+            if (searchType == "PTN")
             {
                 results.Merge(Database.Table(
                     @";WITH LatestMarket2Batch AS
@@ -844,7 +879,8 @@ namespace MandaiSystem
                       ),
                       Market2Rows AS
                       (
-                          SELECT JSON_VALUE(s.RecordJson,'$.RecordKind') AS SourceType,
+                          SELECT s.WorksheetName AS SourceSheet,s.WorksheetRow AS SourceExcelRow,
+                                 JSON_VALUE(s.RecordJson,'$.RecordKind') AS SourceType,
                                  NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.PTNNumber'))),'') AS PTNNumber,
                                  NULLIF(LTRIM(RTRIM(JSON_VALUE(s.RecordJson,'$.GalaOteNumber'))),'') AS GalaOteNumber,
                                  NULLIF(JSON_VALUE(s.RecordJson,'$.FirstNameMr'),'') AS FirstNameMr,
@@ -854,6 +890,7 @@ namespace MandaiSystem
                           FROM dbo.ExcelImportStaging s
                           INNER JOIN LatestMarket2Batch b ON b.BatchId=s.BatchId
                           WHERE s.IsValid=1 AND s.IsImported=1
+                            AND JSON_VALUE(s.RecordJson,'$.RecordKind') IN ('Ota','Gale','Khulijaga')
                       )
                       SELECT TOP 20 CAST(0 AS INT) AS CustomerMasterId,
                              CASE
@@ -865,9 +902,9 @@ namespace MandaiSystem
                              END AS CustomerId,
                              CASE WHEN mapping.HasConflict=0 AND property.MatchCount=1
                                   THEN property.PropertyId ELSE CAST(NULL AS INT) END AS PropertyId,
-                             r.SourceType,r.PTNNumber,
+                             r.SourceType,r.SourceSheet,r.SourceExcelRow,r.PTNNumber,
                              CASE WHEN r.SourceType='Gale'
-                                  THEN COALESCE(r.GalaOteNumber,master.GaleOtaNumber) END AS GaleNumber,
+                                  THEN master.GaleOtaNumber END AS GaleNumber,
                              CASE WHEN r.SourceType='Ota'
                                   THEN COALESCE(r.GalaOteNumber,master.GaleOtaNumber) END AS OtaNumber,
                              COALESCE(r.FirstNameMr,master.FirstNameMr) AS FirstNameMr,
@@ -875,7 +912,10 @@ namespace MandaiSystem
                              COALESCE(r.LastNameMr,master.LastNameMr) AS LastNameMr,
                              COALESCE(r.BusinessType,master.BusinessType) AS BusinessType,
                              c.MobileNumber,c.FullName,
-                             COALESCE(property.OtaGaleNo,r.GalaOteNumber,master.GaleOtaNumber) AS PropertyNumber,
+                             CASE WHEN r.SourceType='Ota'
+                                  THEN COALESCE(property.OtaGaleNo,r.GalaOteNumber,master.GaleOtaNumber)
+                                  WHEN r.SourceType='Gale' THEN master.GaleOtaNumber
+                                  ELSE NULL END AS PropertyNumber,
                              CAST(1 AS BIT) AS IsMarket2
                       FROM Market2Rows r
                       OUTER APPLY
@@ -902,7 +942,17 @@ namespace MandaiSystem
                                  MIN(pd.CustomerId) AS CustomerId,MIN(pd.OtaGaleNo) AS OtaGaleNo
                           FROM dbo.PropertyDetails pd
                           WHERE @MarketId IS NOT NULL AND pd.MarketId=@MarketId
-                            AND pd.OtaGaleNo=COALESCE(r.GalaOteNumber,master.GaleOtaNumber)
+                            AND (
+                                 (r.SourceType='Ota' AND NULLIF(r.GalaOteNumber,N'') IS NOT NULL
+                                  AND pd.OtaGaleNo=r.GalaOteNumber)
+                                 OR (r.SourceType='Gale' AND NULLIF(master.GaleOtaNumber,N'') IS NOT NULL
+                                     AND pd.OtaGaleNo=master.GaleOtaNumber)
+                                 OR (identityMatch.MatchCount=1
+                                     AND pd.CustomerId=identityMatch.CustomerId
+                                     AND ((r.SourceType='Ota' AND NULLIF(r.GalaOteNumber,N'') IS NULL)
+                                          OR (r.SourceType='Gale' AND NULLIF(master.GaleOtaNumber,N'') IS NULL)
+                                          OR r.SourceType='Khulijaga'))
+                            )
                       ) property
                       CROSS APPLY
                       (
@@ -921,11 +971,10 @@ namespace MandaiSystem
                             WHEN identityMatch.MatchCount=1 THEN identityMatch.CustomerId
                             ELSE CAST(NULL AS INT)
                         END
-                      WHERE r.SourceType=@SourceType AND r.PTNNumber=@Search
-                      ORDER BY r.GalaOteNumber",
+                      WHERE r.PTNNumber=@Search
+                      ORDER BY r.SourceType,r.SourceExcelRow",
                     new SqlParameter("@Search", SqlDbType.NVarChar, 150) { Value = search },
-                    new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId },
-                    new SqlParameter("@SourceType", SqlDbType.VarChar, 10) { Value = sourceType }),
+                    new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId }),
                     true, MissingSchemaAction.Add);
             }
 
@@ -933,6 +982,11 @@ namespace MandaiSystem
             for (int i = results.Rows.Count - 1; i >= 0; i--)
             {
                 DataRow row = results.Rows[i];
+                string sourceRow = results.Columns.Contains("SourceSheet") &&
+                    results.Columns.Contains("SourceExcelRow")
+                    ? Convert.ToString(row["SourceSheet"]) + "|" +
+                        Convert.ToString(row["SourceExcelRow"])
+                    : "";
                 string key = string.Join("|", new[]
                 {
                     Convert.ToString(row["CustomerId"]),
@@ -941,6 +995,7 @@ namespace MandaiSystem
                     Convert.ToString(row["PTNNumber"]),
                     Convert.ToString(row["GaleNumber"]),
                     Convert.ToString(row["OtaNumber"]),
+                    sourceRow,
                     Convert.ToString(row["CustomerMasterId"])
                 });
                 if (!seen.Add(key))
@@ -1268,6 +1323,23 @@ namespace MandaiSystem
             if (string.IsNullOrWhiteSpace(txtProperty.Text) && !isPheriParvana)
             { lblMessage.Text = "Enter " + ltPropertyLabel.Text; return; }
 
+            string ptnSourceType = null;
+            if ((key == "ota" || key == "gale") &&
+                !string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
+            {
+                DataTable ptnMatches = SearchCustomers(txtCustomerPtn.Text.Trim(), "PTN");
+                DataRow ptnRecord = SelectCustomerLookupResult(ptnMatches);
+                if (ptnRecord == null)
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = ptnMatches.Rows.Count == 0
+                        ? "No active customer record was found for this PTN Number."
+                        : "Multiple source or property records match this PTN. Verify the source category and identification number before continuing.";
+                    return;
+                }
+                ptnSourceType = DbText(ptnRecord["SourceType"]);
+            }
+
             DateTime pheriValidFrom = DateTime.MinValue;
             if (isPheriParvana)
             {
@@ -1289,7 +1361,9 @@ namespace MandaiSystem
             }
             else if (key == "ota" || key == "gale")
             {
-                string sourceType = key == "ota" ? "Ota" : "Gale";
+                string sourceType = string.IsNullOrWhiteSpace(ptnSourceType)
+                    ? (key == "ota" ? "Ota" : "Gale")
+                    : ptnSourceType;
                 Market2Rate market2Rate = LoadMarket2Rate(
                     txtCustomerPtn.Text.Trim(), sourceType, txtProperty.Text.Trim());
                 decimal cgstRate = GetMarket2RatePercent(

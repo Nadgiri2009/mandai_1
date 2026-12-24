@@ -12,6 +12,11 @@
             <asp:TextBox runat="server" ID="txtCustomerPtn" CssClass="input" MaxLength="30"
                 AutoPostBack="true" OnTextChanged="txtCustomerPtn_TextChanged" />
         </asp:Panel>
+        <asp:Panel runat="server" ID="pnlRecordType" Visible="false" CssClass="field receipt-source-record">
+            <label>Record Type</label>
+            <strong><asp:Literal runat="server" ID="ltRecordType" /></strong>
+            <small><asp:Literal runat="server" ID="ltRecordSheet" /></small>
+        </asp:Panel>
         <div class="grid">
             <div class="field"><label>Market Name</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></div>
             <div class="field"><label>Receipt Type</label><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></div>
@@ -21,10 +26,6 @@
                 <input type="search" id="pethSearch" class="input" placeholder="Marathi or English name" />
             </div>
             <div class="field"><label>Zone (optional)</label><asp:DropDownList runat="server" ID="ddlZone" CssClass="select" /></div>
-        </div>
-        <div class="receipt-amount-row">
-            <div class="field receipt-base-field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
-            <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
         </div>
         <div class="grid">
             <asp:Panel runat="server" ID="pnlGaleNumber" CssClass="field">
@@ -64,25 +65,51 @@
             </asp:DropDownList>
         </div>
         <div class="card receipt-financial-summary" aria-live="polite">
-            <h2>Previous balance and payable amount</h2>
-            <div class="receipt-summary-grid">
-                <div><span>Previous Amount</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmount" Text="0.00" /></strong></div>
-                <div><span>Previous Amount Paid</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmountPaid" Text="0.00" /></strong></div>
-                <div><span>Previous Outstanding Balance</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousOutstanding" Text="0.00" /></strong></div>
-                <div><span>Current Amount</span><strong>&#8377;<span id="currentAmountSummary"><asp:Literal runat="server" ID="ltCurrentAmount" Text="0.00" /></span></strong></div>
-                <div class="receipt-financial-total"><span>Total Payable Amount</span><strong>&#8377;<span id="totalPayableSummary"><asp:Literal runat="server" ID="ltTotalPayable" Text="0.00" /></span></strong></div>
-                <div class="receipt-payment-entry">
-                    <label for="amountReceivedInput">Amount Received</label>
-                    <input type="number" id="amountReceivedInput" name="amountReceived"
-                        class="input" min="0.01" step="0.01" inputmode="decimal" required="required"
-                        value="<%= System.Web.HttpUtility.HtmlAttributeEncode(DisplayedAmountReceived()) %>" />
-                    <button type="button" id="setFullPayment" class="button">Use full payable amount</button>
-                </div>
-                <div class="receipt-remaining-amount" aria-live="polite">
-                    <span>Remaining Amount</span>
-                    <strong>&#8377;<span id="remainingAmountSummary">0.00</span></strong>
+            <h2>Rate Calculation &amp; Payment Summary</h2>
+            <div class="receipt-financial-subsection">
+                <h3>Current Rate Calculation</h3>
+                <div class="receipt-amount-row">
+                    <div class="field receipt-base-field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
+                    <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
                 </div>
             </div>
+            <div class="receipt-financial-subsection">
+                <h3>Previous Balance</h3>
+                <div class="receipt-previous-summary">
+                    <div><span>Previous Amount</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmount" Text="0.00" /></strong></div>
+                    <div><span>Previous Amount Paid</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmountPaid" Text="0.00" /></strong></div>
+                    <div><span>Previous Outstanding Balance</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousOutstanding" Text="0.00" /></strong></div>
+                </div>
+            </div>
+            <div class="receipt-financial-subsection">
+                <h3>Final Payment Calculation</h3>
+                <p class="receipt-calculation-note">Current Amount from the rate calculation above + Previous Outstanding Balance = Total Amount Payable.</p>
+                <div class="receipt-payment-collection">
+                    <div class="receipt-financial-total"><span>Total Amount Payable</span><strong>&#8377;<span id="totalPayableSummary"><asp:Literal runat="server" ID="ltTotalPayable" Text="0.00" /></span></strong></div>
+                    <div class="receipt-payment-entry">
+                        <label for="amountReceivedInput">Amount Received</label>
+                        <input type="number" id="amountReceivedInput" name="amountReceived"
+                            class="input" min="0.01" step="0.01" inputmode="decimal" required="required"
+                            value="<%= System.Web.HttpUtility.HtmlAttributeEncode(DisplayedAmountReceived()) %>" />
+                        <button type="button" id="setFullPayment" class="button secondary">Use full payable amount</button>
+                    </div>
+                    <div class="receipt-remaining-amount" aria-live="polite">
+                        <span>Remaining Amount</span>
+                        <strong>&#8377;<span id="remainingAmountSummary">0.00</span></strong>
+                    </div>
+                </div>
+                <div class="receipt-payment-feedback">
+                    <div class="receipt-payment-status-row">
+                        <span>Payment status</span>
+                        <strong id="paymentStatusSummary" class="receipt-payment-status" data-status="unpaid" aria-live="polite">Unpaid</strong>
+                    </div>
+                    <div class="receipt-payment-progress" role="progressbar" aria-label="Payment progress"
+                        aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Unpaid">
+                        <span id="paymentProgressBar"></span>
+                    </div>
+                </div>
+            </div>
+            <asp:Literal runat="server" ID="ltCurrentAmount" Text="0.00" Visible="false" />
         </div>
         <div class="receipt-submit-row"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Make Payment" OnClick="btnCreate_Click" /></div>
     </asp:Panel>
@@ -137,6 +164,9 @@
             var paymentAmountInput = document.getElementById('amountReceivedInput');
             var remainingAmountSummary = document.getElementById('remainingAmountSummary');
             var fullPaymentButton = document.getElementById('setFullPayment');
+            var paymentStatusSummary = document.getElementById('paymentStatusSummary');
+            var paymentProgress = document.querySelector('.receipt-payment-progress');
+            var paymentProgressBar = document.getElementById('paymentProgressBar');
 
             function setAmount(name, value) {
                 var amountRow = document.querySelector('.receipt-amount-row');
@@ -155,6 +185,34 @@
                 var received = Number((receivedText || '0').replace(/,/g, ''));
                 if (!isFinite(received)) received = 0;
                 if (remainingAmountSummary) remainingAmountSummary.textContent = formatAmount(payable - received);
+                var status = 'Unpaid';
+                var statusKey = 'unpaid';
+                if (receivedText && received < 0) {
+                    status = 'Invalid amount';
+                    statusKey = 'invalid';
+                } else if (received > payable) {
+                    status = 'Amount exceeds payable';
+                    statusKey = 'invalid';
+                } else if (received > 0 && payable > 0 && received >= payable) {
+                    status = 'Fully Paid';
+                    statusKey = 'paid';
+                } else if (received > 0) {
+                    status = 'Partially Paid';
+                    statusKey = 'partial';
+                }
+                if (paymentStatusSummary) {
+                    paymentStatusSummary.textContent = status;
+                    paymentStatusSummary.setAttribute('data-status', statusKey);
+                }
+                var progressPercent = payable > 0
+                    ? Math.min(Math.max(received, 0), payable) / payable * 100
+                    : 0;
+                if (paymentProgressBar) paymentProgressBar.style.width = progressPercent + '%';
+                if (paymentProgress) {
+                    paymentProgress.setAttribute('aria-valuenow', String(Math.round(progressPercent)));
+                    paymentProgress.setAttribute('aria-valuetext',
+                        formatAmount(Math.min(Math.max(received, 0), payable)) + ' of ' + formatAmount(payable) + ' rupees');
+                }
                 if (paymentAmountInput) {
                     paymentAmountInput.max = payable.toFixed(2);
                     paymentAmountInput.setCustomValidity(

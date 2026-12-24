@@ -159,22 +159,26 @@ public static class ExcelMasterService
         var gala = sheets.FirstOrDefault(s => s.Name.Equals("Gala", StringComparison.OrdinalIgnoreCase));
         var ote = sheets.FirstOrDefault(s => s.Name.Equals("Ote", StringComparison.OrdinalIgnoreCase));
         var khulijaga = sheets.FirstOrDefault(s => s.Name.Equals("Khulijaga", StringComparison.OrdinalIgnoreCase));
+        var receipt = sheets.FirstOrDefault(s => s.Name.Equals("Receipt", StringComparison.OrdinalIgnoreCase));
         if (gala == null || ote == null || khulijaga == null)
             throw new InvalidDataException("Market-2 workbook must contain Gala, Ote, and Khulijaga worksheets.");
 
         AddMarket2Sheet(preview, gala, "Gale", Market2GalaHeaders);
         AddMarket2Sheet(preview, ote, "Ota", Market2OteHeaders);
         AddMarket2Sheet(preview, khulijaga, "Khulijaga", Market2KhulijagaHeaders);
+        var receiptHeaders = receipt == null ? null : GetHeaderMap(receipt);
 
         foreach (var sheet in sheets)
         {
             if (sheet == gala || sheet == ote || sheet == khulijaga)
                 continue;
 
-            bool hasHeader = sheet.Name.Equals("Receipt", StringComparison.OrdinalIgnoreCase);
+            bool isReceiptHeader = sheet == receipt;
+            bool isLegacyReceiptData = sheet.Name.Equals("Sheet2", StringComparison.OrdinalIgnoreCase) &&
+                receiptHeaders != null;
             foreach (var row in sheet.Rows)
             {
-                if (hasHeader && row.ExcelRowIndex == 1)
+                if (isReceiptHeader && row.ExcelRowIndex == 1)
                     continue;
                 if (!HasMarket2CellData(row))
                     continue;
@@ -182,9 +186,9 @@ public static class ExcelMasterService
                 preview.Rows.Add(new Market2PreviewRow
                 {
                     SourceSheet = sheet.Name,
-                    RecordKind = hasHeader ? "LegacyReceipt" : "Raw",
+                    RecordKind = isReceiptHeader || isLegacyReceiptData ? "LegacyReceipt" : "Raw",
                     ExcelRow = row.ExcelRowIndex,
-                    RawDataJson = SerializeRawRow(row, null),
+                    RawDataJson = SerializeRawRow(row, isLegacyReceiptData ? receiptHeaders : null),
                     Valid = true
                 });
             }

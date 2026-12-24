@@ -19,6 +19,9 @@ namespace MandaiSystem
         protected System.Web.UI.WebControls.DropDownList ddlZone;
         protected System.Web.UI.WebControls.Panel pnlCustomerIdentity;
         protected System.Web.UI.WebControls.TextBox txtCustomerPtn;
+        protected System.Web.UI.WebControls.Panel pnlRecordType;
+        protected System.Web.UI.WebControls.Literal ltRecordType;
+        protected System.Web.UI.WebControls.Literal ltRecordSheet;
         protected System.Web.UI.WebControls.Panel pnlGaleNumber;
         protected System.Web.UI.WebControls.TextBox txtGaleNumber;
         protected System.Web.UI.WebControls.Panel pnlCustomerBusinessType;
