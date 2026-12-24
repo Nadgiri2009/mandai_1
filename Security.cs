@@ -1,4 +1,5 @@
 using System;
+using System.Configuration;
 using System.Data.SqlClient;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,9 +19,10 @@ public static class Security
 
     public static void SignIn(int userId, string role, string fullName)
     {
-        HttpContext.Current.Session["UserId"] = userId;
-        HttpContext.Current.Session["Role"] = role;
-        HttpContext.Current.Session["FullName"] = fullName;
+        var context = HttpContext.Current;
+        context.Session["UserId"] = userId;
+        context.Session["Role"] = role;
+        context.Session["FullName"] = fullName;
         var ticket = new FormsAuthenticationTicket(
             1,
             userId.ToString(),
@@ -28,9 +30,19 @@ public static class Security
             DateTime.Now.AddHours(8),
             false,
             role);
+        bool localDevelopment = context.Request.IsLocal &&
+            string.Equals(
+                ConfigurationManager.AppSettings["Login:DevelopmentMode"],
+                "true",
+                StringComparison.OrdinalIgnoreCase);
         var cookie = new HttpCookie(FormsAuthentication.FormsCookieName,
-            FormsAuthentication.Encrypt(ticket));
-        HttpContext.Current.Response.Cookies.Add(cookie);
+            FormsAuthentication.Encrypt(ticket))
+        {
+            HttpOnly = true,
+            Secure = context.Request.IsSecureConnection || !localDevelopment,
+            Path = FormsAuthentication.FormsCookiePath
+        };
+        context.Response.Cookies.Set(cookie);
     }
 
     public static int CurrentUserId()
