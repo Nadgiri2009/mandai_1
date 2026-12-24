@@ -120,8 +120,21 @@ namespace MandaiSystem
             return Database.Table(
                 @"SELECT TOP 1 r.ReceiptId,r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
+                         r.PTNNumber,
                          COALESCE(r.PreviousPendingAmount,0) AS PreviousPendingAmount,
+                         COALESCE(r.PreviousAmountPaid,0) AS PreviousAmountPaid,
                          COALESCE(r.CurrentAmount,r.TotalAmount) AS CurrentAmount,
+                         COALESCE(r.TotalPayableAmount,r.TotalAmount) AS TotalPayableAmount,
+                         COALESCE(r.AmountReceived,
+                             CASE WHEN r.Status='Paid' THEN COALESCE(r.TotalPayableAmount,r.TotalAmount) ELSE 0 END) AS AmountReceived,
+                         COALESCE(r.RemainingPendingAmount,
+                             CASE WHEN COALESCE(r.TotalPayableAmount,r.TotalAmount)-
+                                       COALESCE(r.AmountReceived,CASE WHEN r.Status='Paid'
+                                           THEN COALESCE(r.TotalPayableAmount,r.TotalAmount) ELSE 0 END)>0
+                                  THEN COALESCE(r.TotalPayableAmount,r.TotalAmount)-
+                                       COALESCE(r.AmountReceived,CASE WHEN r.Status='Paid'
+                                           THEN COALESCE(r.TotalPayableAmount,r.TotalAmount) ELSE 0 END)
+                                  ELSE 0 END) AS RemainingPendingAmount,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,rt.TypeName,
                          u.FullName AS EmployeeName,p.OtaGaleNo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,

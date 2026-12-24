@@ -104,10 +104,13 @@ public static class ReceiptPdfGenerator
         var lines = new List<ReceiptLine>();
         lines.Add(new ReceiptLine("MANDAI RECEIPT", title, true, false));
         lines.Add(new ReceiptLine("Receipt: " + Text(receipt, "ReceiptNumber"), bold, false, false));
-        lines.Add(new ReceiptLine("Date: " + DateText(receipt, "IssueDate"), regular, false, false));
+        lines.Add(new ReceiptLine("Payment date: " + DateText(receipt, "IssueDate"), regular, false, false));
         lines.Add(new ReceiptLine("", regular, false, true));
         lines.Add(new ReceiptLine("Customer: " + Text(receipt, "CustomerName"), regular, false, false));
         lines.Add(new ReceiptLine("Mobile: " + Text(receipt, "MobileNumber"), regular, false, false));
+        string ptnNumber = Text(receipt, "PTNNumber");
+        if (!string.IsNullOrWhiteSpace(ptnNumber))
+            lines.Add(new ReceiptLine("PTN: " + ptnNumber, regular, false, false));
         lines.Add(new ReceiptLine("Market: " + Text(receipt, "MarketName"), regular, false, false));
         lines.Add(new ReceiptLine("Receipt type: " + Text(receipt, "TypeName"), regular, false, false));
         string pethName = JoinLocalizedNames(
@@ -147,7 +150,13 @@ public static class ReceiptPdfGenerator
         }
 
         lines.Add(new ReceiptLine("Collected by: " + Text(receipt, "EmployeeName"), regular, false, false));
-        lines.Add(new ReceiptLine("Payment: " + Text(receipt, "PaymentMode") + " (" + Text(receipt, "Status") + ")", regular, false, false));
+        lines.Add(new ReceiptLine("Payment mode: " + Text(receipt, "PaymentMode"), regular, false, false));
+        string paymentStatus = Text(receipt, "Status");
+        if (receipt.Table.Columns.Contains("RemainingPendingAmount") &&
+            receipt["RemainingPendingAmount"] != DBNull.Value &&
+            Convert.ToDecimal(receipt["RemainingPendingAmount"]) > 0m)
+            paymentStatus = "Partially paid";
+        lines.Add(new ReceiptLine("Status: " + paymentStatus, regular, false, false));
         lines.Add(new ReceiptLine("", regular, false, true));
         lines.Add(new ReceiptLine("Base: Rs. " + Money(receipt, "BaseAmount"), regular, false, false));
         if (isHawker)
@@ -163,8 +172,15 @@ public static class ReceiptPdfGenerator
             Convert.ToDecimal(receipt["PreviousPendingAmount"]) > 0m)
             lines.Add(new ReceiptLine("Previous outstanding: Rs. " + Money(receipt, "PreviousPendingAmount"),
                 regular, false, false));
+        if (receipt.Table.Columns.Contains("PreviousAmountPaid") &&
+            receipt["PreviousAmountPaid"] != DBNull.Value &&
+            Convert.ToDecimal(receipt["PreviousAmountPaid"]) > 0m)
+            lines.Add(new ReceiptLine("Previously paid: Rs. " + Money(receipt, "PreviousAmountPaid"),
+                regular, false, false));
         lines.Add(new ReceiptLine("Current amount: Rs. " + Money(receipt, "CurrentAmount"), regular, false, false));
-        lines.Add(new ReceiptLine("TOTAL: Rs. " + Money(receipt, "TotalAmount"), bold, false, false));
+        lines.Add(new ReceiptLine("TOTAL PAYABLE: Rs. " + Money(receipt, "TotalPayableAmount"), bold, false, false));
+        lines.Add(new ReceiptLine("RECEIVED THIS PAYMENT: Rs. " + Money(receipt, "AmountReceived"), regular, false, false));
+        lines.Add(new ReceiptLine("REMAINING BALANCE: Rs. " + Money(receipt, "RemainingPendingAmount"), bold, false, false));
         lines.Add(new ReceiptLine("", regular, false, true));
         lines.Add(new ReceiptLine("Amount in words:", bold, false, false));
         lines.Add(new ReceiptLine(Text(receipt, "AmountInWords"), regular, false, false));

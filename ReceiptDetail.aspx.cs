@@ -24,9 +24,21 @@ namespace MandaiSystem
             var table = Database.Table(
                 @"SELECT r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
-                         r.ApplicantAddress,r.Particulars,
+                         r.ApplicantAddress,r.Particulars,r.PTNNumber,
                          COALESCE(r.PreviousPendingAmount,0) AS PreviousPendingAmount,
+                         COALESCE(r.PreviousAmountPaid,0) AS PreviousAmountPaid,
                          COALESCE(r.CurrentAmount,r.TotalAmount) AS CurrentAmount,
+                         COALESCE(r.TotalPayableAmount,r.TotalAmount) AS TotalPayableAmount,
+                         COALESCE(r.AmountReceived,
+                             CASE WHEN r.Status='Paid' THEN COALESCE(r.TotalPayableAmount,r.TotalAmount) ELSE 0 END) AS AmountReceived,
+                         COALESCE(r.RemainingPendingAmount,
+                             CASE WHEN COALESCE(r.TotalPayableAmount,r.TotalAmount)-
+                                       COALESCE(r.AmountReceived,CASE WHEN r.Status='Paid'
+                                           THEN COALESCE(r.TotalPayableAmount,r.TotalAmount) ELSE 0 END)>0
+                                  THEN COALESCE(r.TotalPayableAmount,r.TotalAmount)-
+                                       COALESCE(r.AmountReceived,CASE WHEN r.Status='Paid'
+                                           THEN COALESCE(r.TotalPayableAmount,r.TotalAmount) ELSE 0 END)
+                                  ELSE 0 END) AS RemainingPendingAmount,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,u.FullName AS EmployeeName,
                          rt.TypeName,p.OtaGaleNo,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr
@@ -89,13 +101,15 @@ namespace MandaiSystem
             if (!string.IsNullOrWhiteSpace(zoneName))
                 AppendReceiptRow(details, "Zone", zoneName);
             AppendReceiptRow(details, "Collected by", Convert.ToString(r["EmployeeName"]));
+            if (!string.IsNullOrWhiteSpace(Convert.ToString(r["PTNNumber"])))
+                AppendReceiptRow(details, "PTN number", Convert.ToString(r["PTNNumber"]));
             if (!isPheriParvana)
                 AppendReceiptRow(details,
                     string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase)
                         ? "Hawker/Property"
                         : "OTA/Gale",
                     Convert.ToString(r["OtaGaleNo"]));
-            AppendReceiptRow(details, "Date", Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"));
+            AppendReceiptRow(details, "Payment date", Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"));
 
             if (isPheriParvana)
             {
@@ -109,6 +123,8 @@ namespace MandaiSystem
             details.Append("</dl><section class=\"receipt-amounts\" aria-label=\"Receipt amount breakdown\">");
             if (Convert.ToDecimal(r["PreviousPendingAmount"]) > 0m)
                 AppendAmountRow(details, "Previous outstanding", r["PreviousPendingAmount"]);
+            if (Convert.ToDecimal(r["PreviousAmountPaid"]) > 0m)
+                AppendAmountRow(details, "Previously paid", r["PreviousAmountPaid"]);
             AppendAmountRow(details, "Base amount", r["BaseAmount"]);
             if (string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase))
                 details.Append("<div class=\"receipt-amount-line\"><span>GST</span><strong>Not applicable</strong></div>");
@@ -119,14 +135,19 @@ namespace MandaiSystem
             }
             AppendAmountRow(details, "Parvana fee", r["ParvanaFeeAmount"]);
             AppendAmountRow(details, "Current amount", r["CurrentAmount"]);
-            details.Append("<div class=\"receipt-total\"><span>Total amount</span><strong>&#8377;")
-                .Append(Convert.ToDecimal(r["TotalAmount"]).ToString("N2"))
-                .Append("</strong></div></section>")
+            AppendAmountRow(details, "Amount received this transaction", r["AmountReceived"]);
+            details.Append("<div class=\"receipt-total\"><span>Total amount payable</span><strong>&#8377;")
+                .Append(Convert.ToDecimal(r["TotalPayableAmount"]).ToString("N2"))
+                .Append("</strong></div>");
+            AppendAmountRow(details, "Remaining outstanding", r["RemainingPendingAmount"]);
+            details.Append("</section>")
                 .Append("<p class=\"receipt-amount-words\"><span>Amount in words</span><strong>")
                 .Append(Encode(r["AmountInWords"])).Append("</strong></p>")
                 .Append("<div class=\"receipt-payment\"><div><span>Payment mode</span><strong>")
                 .Append(Encode(r["PaymentMode"])).Append("</strong></div><div><span>Status</span><strong class=\"receipt-status\">")
-                .Append(Encode(r["Status"])).Append("</strong></div></div>");
+                .Append(Encode(Convert.ToDecimal(r["RemainingPendingAmount"]) > 0m
+                    ? "Partially paid" : Convert.ToString(r["Status"])))
+                .Append("</strong></div></div>");
             if (isPheriParvana)
                 details.Append("<p class=\"receipt-notice\"><strong>Notice:</strong> Morning 6:00 AM to 11:00 AM, " +
                     "Evening 4:00 PM to 10:00 PM. Apart from these hours, all handcarts must be kept at their " +

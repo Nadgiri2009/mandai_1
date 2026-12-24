@@ -71,6 +71,17 @@
                 <div><span>Previous Outstanding Balance</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousOutstanding" Text="0.00" /></strong></div>
                 <div><span>Current Amount</span><strong>&#8377;<span id="currentAmountSummary"><asp:Literal runat="server" ID="ltCurrentAmount" Text="0.00" /></span></strong></div>
                 <div class="receipt-financial-total"><span>Total Payable Amount</span><strong>&#8377;<span id="totalPayableSummary"><asp:Literal runat="server" ID="ltTotalPayable" Text="0.00" /></span></strong></div>
+                <div class="receipt-payment-entry">
+                    <label for="amountReceivedInput">Amount Received</label>
+                    <input type="number" id="amountReceivedInput" name="amountReceived"
+                        class="input" min="0.01" step="0.01" inputmode="decimal" required="required"
+                        value="<%= System.Web.HttpUtility.HtmlAttributeEncode(DisplayedAmountReceived()) %>" />
+                    <button type="button" id="setFullPayment" class="button">Use full payable amount</button>
+                </div>
+                <div class="receipt-remaining-amount" aria-live="polite">
+                    <span>Remaining Amount</span>
+                    <strong>&#8377;<span id="remainingAmountSummary">0.00</span></strong>
+                </div>
             </div>
         </div>
         <div class="receipt-submit-row"><asp:Button runat="server" ID="btnCreate" CssClass="button" Text="Make Payment" OnClick="btnCreate_Click" /></div>
@@ -120,15 +131,15 @@
                 });
             }
 
-            var amountInput = document.getElementById('<%= txtBaseAmount.ClientID %>');
-            var amountRow = document.querySelector('.receipt-amount-row');
-            var calculation = amountRow && amountRow.querySelector('[data-calculation-mode]');
-            if (!amountInput || !amountRow || !calculation) return;
             var previousOutstanding = document.getElementById('<%= hfPreviousOutstanding.ClientID %>');
             var currentAmountSummary = document.getElementById('currentAmountSummary');
             var totalPayableSummary = document.getElementById('totalPayableSummary');
+            var paymentAmountInput = document.getElementById('amountReceivedInput');
+            var remainingAmountSummary = document.getElementById('remainingAmountSummary');
+            var fullPaymentButton = document.getElementById('setFullPayment');
 
             function setAmount(name, value) {
+                var amountRow = document.querySelector('.receipt-amount-row');
                 var target = amountRow.querySelector('[data-breakdown-value="' + name + '"]');
                 if (target) target.textContent = value;
             }
@@ -137,11 +148,44 @@
                 return value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             }
 
+            function updatePaymentSummary() {
+                var payable = Number((totalPayableSummary && totalPayableSummary.textContent || '0').replace(/,/g, ''));
+                if (!isFinite(payable) || payable < 0) payable = 0;
+                var receivedText = paymentAmountInput ? paymentAmountInput.value : '';
+                var received = Number((receivedText || '0').replace(/,/g, ''));
+                if (!isFinite(received)) received = 0;
+                if (remainingAmountSummary) remainingAmountSummary.textContent = formatAmount(payable - received);
+                if (paymentAmountInput) {
+                    paymentAmountInput.max = payable.toFixed(2);
+                    paymentAmountInput.setCustomValidity(
+                        receivedText && received > payable ? 'Amount received cannot exceed the total payable amount.' : '');
+                }
+                if (fullPaymentButton) fullPaymentButton.disabled = payable <= 0;
+            }
+
+            if (paymentAmountInput) paymentAmountInput.addEventListener('input', updatePaymentSummary);
+            if (fullPaymentButton) {
+                fullPaymentButton.addEventListener('click', function () {
+                    if (!totalPayableSummary || !paymentAmountInput) return;
+                    paymentAmountInput.value = totalPayableSummary.textContent.replace(/,/g, '').trim();
+                    updatePaymentSummary();
+                });
+            }
+
+            var amountInput = document.getElementById('<%= txtBaseAmount.ClientID %>');
+            var amountRow = document.querySelector('.receipt-amount-row');
+            var calculation = amountRow && amountRow.querySelector('[data-calculation-mode]');
+            if (!amountInput || !amountRow || !calculation) {
+                updatePaymentSummary();
+                return;
+            }
+
             function updateFinancialSummary(currentAmount) {
                 var previous = Number((previousOutstanding && previousOutstanding.value || '0').replace(/,/g, ''));
                 if (!isFinite(previous) || previous < 0) previous = 0;
                 if (currentAmountSummary) currentAmountSummary.textContent = formatAmount(currentAmount);
                 if (totalPayableSummary) totalPayableSummary.textContent = formatAmount(previous + currentAmount);
+                updatePaymentSummary();
             }
 
             function updateBreakdown() {

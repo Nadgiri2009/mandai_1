@@ -147,6 +147,9 @@ table.table-wrap > tbody > tr:last-child > td > table a:hover { background:#f1f5
 .receipt-summary-grid span { color:#64748b; font-size:12px; }
 .receipt-summary-grid strong { color:#0f172a; font-size:16px; font-variant-numeric:tabular-nums; }
 .receipt-summary-grid .receipt-financial-total { border-color:#99f6e4; background:#f0fdfa; }
+.receipt-payment-entry { display:flex; flex-direction:column; gap:8px; }
+.receipt-payment-entry label { color:#64748b; font-size:12px; }
+.receipt-remaining-amount { display:flex; flex-direction:column; justify-content:center; gap:5px; border-color:#99f6e4 !important; background:#f0fdfa !important; }
 .receipt-amount-words { display:flex; flex-direction:column; gap:4px; margin:14px 0; padding:10px 2px; border-bottom:1px dashed #cbd5e1; }
 .receipt-amount-words span,.receipt-payment span { color:#64748b; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
 .receipt-amount-words strong { font-weight:600; }
