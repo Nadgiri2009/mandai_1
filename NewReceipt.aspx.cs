@@ -348,8 +348,8 @@ namespace MandaiSystem
                 sgstRate = GetMarket2RatePercent(
                     market2Rate == null ? null : market2Rate.CurrentGst,
                     market2Rate == null ? null : market2Rate.CurrentRent);
-                cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
-                sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
+                cgst = RoundMarket2TaxAmount(baseAmount, cgstRate);
+                sgst = RoundMarket2TaxAmount(baseAmount, sgstRate);
                 if (market2Rate != null && market2Rate.CurrentParvanaFee.HasValue)
                     parvana = market2Rate.CurrentParvanaFee.Value;
                 else if (!TryLoadOtaGaleParvanaFee(out parvana))
@@ -399,7 +399,7 @@ namespace MandaiSystem
             string sgstLabel = key == "hawker" ? "SGST (0%)" : "SGST";
             ltBreakdown.Text = string.Format(CultureInfo.InvariantCulture,
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
-                "<div class=\"field receipt-amount-field\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:0.####}\" data-sgst-rate=\"{2:0.####}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
+                "<div class=\"field receipt-amount-field\" data-calculation-mode=\"{0}\" data-cgst-rate=\"{1:G29}\" data-sgst-rate=\"{2:G29}\" data-fixed-cgst=\"{3:0.00}\" data-fixed-sgst=\"{4:0.00}\" data-fee=\"{5:0.00}\">" +
                 "<label>{10}</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"cgst\" aria-live=\"polite\">{6:N2}</span></output></div>" +
                 "<span class=\"receipt-amount-operator\" aria-hidden=\"true\">+</span>" +
                 "<div class=\"field receipt-amount-field\"><label>{11}</label><output class=\"receipt-amount-value\">&#8377;<span data-breakdown-value=\"sgst\" aria-live=\"polite\">{7:N2}</span></output></div>" +
@@ -426,8 +426,12 @@ namespace MandaiSystem
         {
             if (!amount.HasValue || !baseAmount.HasValue || baseAmount.Value <= 0m)
                 return 9m;
-            return Math.Round(amount.Value / baseAmount.Value * 100m, 2,
-                MidpointRounding.AwayFromZero);
+            return amount.Value / baseAmount.Value * 100m;
+        }
+
+        static decimal RoundMarket2TaxAmount(decimal baseAmount, decimal rate)
+        {
+            return Math.Round(baseAmount * rate / 100m, 0, MidpointRounding.AwayFromZero);
         }
 
         static bool TryLoadOtaGaleParvanaFee(out decimal fee)
@@ -1298,8 +1302,8 @@ namespace MandaiSystem
                 decimal sgstRate = GetMarket2RatePercent(
                     market2Rate == null ? null : market2Rate.CurrentGst,
                     market2Rate == null ? null : market2Rate.CurrentRent);
-                cgst = Math.Round(baseAmount * cgstRate / 100m, 2);
-                sgst = Math.Round(baseAmount * sgstRate / 100m, 2);
+                cgst = RoundMarket2TaxAmount(baseAmount, cgstRate);
+                sgst = RoundMarket2TaxAmount(baseAmount, sgstRate);
                 if (market2Rate != null && market2Rate.CurrentParvanaFee.HasValue)
                     parvana = market2Rate.CurrentParvanaFee.Value;
                 else if (!TryLoadOtaGaleParvanaFee(out parvana))

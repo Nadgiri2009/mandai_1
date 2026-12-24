@@ -158,10 +158,10 @@
                 var fixed = calculation.getAttribute('data-calculation-mode') === 'fixed';
                 var cgst = fixed
                     ? Number(calculation.getAttribute('data-fixed-cgst'))
-                    : Math.round(baseAmount * Number(calculation.getAttribute('data-cgst-rate'))) / 100;
+                    : Math.round(baseAmount * Number(calculation.getAttribute('data-cgst-rate')) / 100);
                 var sgst = fixed
                     ? Number(calculation.getAttribute('data-fixed-sgst'))
-                    : Math.round(baseAmount * Number(calculation.getAttribute('data-sgst-rate'))) / 100;
+                    : Math.round(baseAmount * Number(calculation.getAttribute('data-sgst-rate')) / 100);
                 var fee = Number(calculation.getAttribute('data-fee'));
 
                 setAmount('cgst', formatAmount(cgst));
