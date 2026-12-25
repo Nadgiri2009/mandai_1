@@ -18,7 +18,7 @@
                 </div>
                 <nav>
                     <asp:HyperLink runat="server" NavigateUrl="~/Dashboard.aspx" Text="Dashboard" />
-                    <asp:HyperLink runat="server" NavigateUrl="~/NewReceipt.aspx" Text="Receipt" />
+                    <asp:HyperLink runat="server" ID="ReceiptNav" NavigateUrl="~/NewReceipt.aspx" Text="Receipt" />
                     <asp:HyperLink runat="server" NavigateUrl="~/Receipts.aspx" Text="Receipts" />
                     <asp:Panel runat="server" ID="AuditNav">
                         <asp:HyperLink runat="server" NavigateUrl="~/AuditLogs.aspx" Text="Audit Logs" />

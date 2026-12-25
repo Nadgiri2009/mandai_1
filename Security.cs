@@ -1,8 +1,10 @@
 using System;
 using System.Configuration;
+using System.Data;
 using System.Data.SqlClient;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web;
 using System.Web.Security;
 
@@ -92,16 +94,77 @@ public static class Security
         return IsPheriParvanaType(normalized) && IsPheriParvanaAuthorized();
     }
 
+    public static bool CanCreateReceipt()
+    {
+        string role = CurrentRole();
+        return role == "SuperAdmin" || role == "Admin" ||
+            role == "Market Officer" || role == "Employee";
+    }
+
+    public static bool IsMarketScopedRole()
+    {
+        string role = CurrentRole();
+        return role == "Market Officer" || role == "Employee";
+    }
+
+    public static string ReceiptMarketScopePredicate()
+    {
+        if (!IsMarketScopedRole())
+            return "";
+
+        string predicate =
+            @" AND r.MarketId IN (
+                   SELECT MarketId FROM EmployeeMarketAssignment
+                   WHERE UserId=@UserId AND IsActive=1
+                     AND AssignedFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                     AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
+        if (CurrentRole() == "Employee")
+            predicate += " AND r.EmployeeUserId=@UserId";
+        return predicate;
+    }
+
+    public static bool CanAccessMarket(int marketId)
+    {
+        string role = CurrentRole();
+        if (role == "SuperAdmin" || role == "Admin" ||
+            role == "Auditor" || role == "Market Supervisor")
+            return true;
+        if (!IsMarketScopedRole() || CurrentUserId() == 0 || marketId <= 0)
+            return false;
+
+        return Convert.ToInt32(Database.Scalar(
+            @"SELECT COUNT(*)
+              FROM EmployeeMarketAssignment
+              WHERE UserId=@UserId AND MarketId=@MarketId AND IsActive=1
+                AND AssignedFrom<=CAST(SYSUTCDATETIME() AS DATE)
+                AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))",
+            new SqlParameter("@UserId", CurrentUserId()),
+            new SqlParameter("@MarketId", marketId))) > 0;
+    }
+
     public static bool CanAccessReceipt(long receiptId)
     {
-        object typeName = Database.Scalar(
-            @"SELECT rt.TypeName
+        DataTable receipt = Database.Table(
+            @"SELECT rt.TypeName,r.MarketId,r.EmployeeUserId
               FROM New_Receipts r
               INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
               WHERE r.ReceiptId=@ReceiptId",
             new SqlParameter("@ReceiptId", receiptId));
-        return typeName != null && typeName != DBNull.Value &&
-            CanAccessReceiptType(Convert.ToString(typeName));
+        if (receipt.Rows.Count != 1)
+            return false;
+
+        DataRow row = receipt.Rows[0];
+        if (!CanAccessReceiptType(Convert.ToString(row["TypeName"])))
+            return false;
+
+        string role = CurrentRole();
+        if (role == "SuperAdmin" || role == "Admin" ||
+            role == "Auditor" || role == "Market Supervisor")
+            return true;
+        if (!CanAccessMarket(Convert.ToInt32(row["MarketId"])))
+            return false;
+        return role != "Employee" ||
+            Convert.ToInt32(row["EmployeeUserId"]) == CurrentUserId();
     }
 
     public static string ReceiptTypeVisibilityPredicate()
@@ -117,5 +180,33 @@ public static class Security
     {
         if (CurrentUserId() == 0)
             HttpContext.Current.Response.Redirect("~/Login.aspx");
+    }
+}
+
+public static class GalePropertyValidation
+{
+    public static bool IsValidMobile(string value)
+    {
+        return string.IsNullOrWhiteSpace(value) ||
+            Regex.IsMatch(value.Trim(), @"^[6-9][0-9]{9}$");
+    }
+
+    public static bool IsValidGstin(string value)
+    {
+        return string.IsNullOrWhiteSpace(value) ||
+            Regex.IsMatch(value.Trim().ToUpperInvariant(),
+                @"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$");
+    }
+
+    public static bool IsValidIfsc(string value)
+    {
+        return string.IsNullOrWhiteSpace(value) ||
+            Regex.IsMatch(value.Trim().ToUpperInvariant(), @"^[A-Z]{4}0[A-Z0-9]{6}$");
+    }
+
+    public static bool IsValidBankAccountNumber(string value)
+    {
+        return string.IsNullOrWhiteSpace(value) ||
+            Regex.IsMatch(value.Trim(), @"^[0-9]{6,18}$");
     }
 }

@@ -23,7 +23,7 @@ namespace MandaiSystem
                 Security.RequireLogin();
                 long receiptId;
                 if (!long.TryParse(Request.QueryString["id"], out receiptId) ||
-                    !CanAccessReceipt(receiptId))
+                    !Security.CanAccessReceipt(receiptId))
                 {
                     AuditLogger.Write(Context, "ACCESS_DENIED", "ReceiptPdf", Request.QueryString["id"],
                         "Unauthorized attempt to download a receipt PDF.", null, null, false,
@@ -139,7 +139,11 @@ namespace MandaiSystem
                          u.FullName AS EmployeeName,p.OtaGaleNo,
                          pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
                          fp.LicenseValidFrom,fp.LicenseValidTo,fp.BusinessType,r.ApplicantAddress,
-                         r.Particulars AS Particulars
+                         r.Particulars AS Particulars,r.GaleNoSnapshot,r.GaleLocationSnapshot,r.GaleOwnerSnapshot,
+                         r.OwnerAddressSnapshot,r.OwnerMobileNumberSnapshot,r.GSTRegisteredSnapshot,
+                         r.GSTINSnapshot,r.RentTypeSnapshot,r.RentAmountSnapshot,
+                         transactionDetail.TransactionId,transactionDetail.GatewayPaymentId,
+                         transactionDetail.GatewayOrderId
                   FROM New_Receipts r
                   INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                   INNER JOIN Markets m ON m.MarketId=r.MarketId
@@ -149,28 +153,15 @@ namespace MandaiSystem
                   LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
                   LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+                  OUTER APPLY (
+                      SELECT TOP 1 TransactionId,GatewayPaymentId,GatewayOrderId
+                      FROM dbo.Payment pt
+                      WHERE pt.ReceiptId=r.ReceiptId AND pt.RecordType='PaymentTransaction'
+                        AND pt.Status='Success'
+                      ORDER BY pt.RecordId DESC
+                  ) transactionDetail
                   " + filter,
                 parameters);
-        }
-
-        bool CanAccessReceipt(long receiptId)
-        {
-            return Convert.ToInt32(Database.Scalar(
-                @"SELECT COUNT(*)
-                  FROM New_Receipts r
-                  WHERE r.ReceiptId=@ReceiptId
-                    AND (
-                        @Role IN ('SuperAdmin','Admin','Auditor','Market Supervisor')
-                        OR (@Role='Employee' AND r.EmployeeUserId=@UserId)
-                        OR (@Role='Market Officer' AND EXISTS (
-                            SELECT 1 FROM EmployeeMarketAssignment a
-                            WHERE a.UserId=@UserId AND a.MarketId=r.MarketId AND a.IsActive=1
-                              AND (a.AssignedTo IS NULL OR a.AssignedTo>=CAST(SYSUTCDATETIME() AS DATE))
-                        ))
-                    )",
-                new SqlParameter("@ReceiptId", receiptId),
-                new SqlParameter("@Role", Security.CurrentRole()),
-                new SqlParameter("@UserId", Security.CurrentUserId()))) > 0;
         }
     }
 }

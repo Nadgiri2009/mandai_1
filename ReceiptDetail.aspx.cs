@@ -21,6 +21,16 @@ namespace MandaiSystem
 
         void LoadReceipt()
         {
+            if (!Security.CanAccessReceipt(ReceiptId))
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Receipt", ReceiptId.ToString(),
+                    "Unauthorized attempt to view receipt details.", null, null, false,
+                    "Receipt type or market access denied.");
+                Response.StatusCode = 404;
+                Response.SuppressContent = true;
+                Context.ApplicationInstance.CompleteRequest();
+                return;
+            }
             var table = Database.Table(
                 @"SELECT r.ReceiptNumber,r.IssueDate,r.BaseAmount,r.CGSTAmount,r.SGSTAmount,
                          r.ParvanaFeeAmount,r.TotalAmount,r.AmountInWords,r.PaymentMode,r.Status,
@@ -41,7 +51,12 @@ namespace MandaiSystem
                                   ELSE 0 END) AS RemainingPendingAmount,
                          c.FullName AS CustomerName,c.MobileNumber,m.MarketName,u.FullName AS EmployeeName,
                          rt.TypeName,p.OtaGaleNo,fp.BusinessType,fp.LicenseValidFrom,fp.LicenseValidTo,
-                         pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr
+                         pm.PethNameMr,pm.PethNameEn,zm.ZoneName,zm.ZoneNameMr,
+                         r.GaleNoSnapshot,r.GaleLocationSnapshot,r.GaleOwnerSnapshot,
+                         r.OwnerAddressSnapshot,r.OwnerMobileNumberSnapshot,r.GSTRegisteredSnapshot,
+                         r.GSTINSnapshot,r.RentTypeSnapshot,r.RentAmountSnapshot,
+                         transactionDetail.TransactionId,transactionDetail.GatewayPaymentId,
+                         transactionDetail.GatewayOrderId
                   FROM New_Receipts r
                   INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                   INNER JOIN Markets m ON m.MarketId=r.MarketId
@@ -51,6 +66,13 @@ namespace MandaiSystem
                   LEFT JOIN PethMaster pm ON pm.PethId=r.PethId
                   LEFT JOIN ZoneMaster zm ON zm.ZoneId=r.ZoneId
                   LEFT JOIN FeriParvanaPermits fp ON fp.PermitId=r.FeriParvanaPermitId
+                  OUTER APPLY (
+                      SELECT TOP 1 TransactionId,GatewayPaymentId,GatewayOrderId
+                      FROM dbo.Payment pt
+                      WHERE pt.ReceiptId=r.ReceiptId AND pt.RecordType='PaymentTransaction'
+                        AND pt.Status='Success'
+                      ORDER BY pt.RecordId DESC
+                  ) transactionDetail
                   WHERE r.ReceiptId=@Id AND r.IsDeleted=0",
                 new SqlParameter("@Id", ReceiptId));
             if (table.Rows.Count == 0)
@@ -108,8 +130,31 @@ namespace MandaiSystem
                     string.Equals(typeName, "Hawker", StringComparison.OrdinalIgnoreCase)
                         ? "Hawker/Property"
                         : "OTA/Gale",
-                    Convert.ToString(r["OtaGaleNo"]));
+                    string.Equals(typeName, "Gale", StringComparison.OrdinalIgnoreCase) &&
+                        r["GaleNoSnapshot"] != DBNull.Value
+                        ? Convert.ToString(r["GaleNoSnapshot"])
+                        : Convert.ToString(r["OtaGaleNo"]));
+            if (string.Equals(typeName, "Gale", StringComparison.OrdinalIgnoreCase))
+            {
+                AppendOptionalReceiptRow(details, "Gale Location", r["GaleLocationSnapshot"]);
+                AppendOptionalReceiptRow(details, "Gale Owner", r["GaleOwnerSnapshot"]);
+                AppendOptionalReceiptRow(details, "Owner address", r["OwnerAddressSnapshot"]);
+                AppendOptionalReceiptRow(details, "Owner mobile", r["OwnerMobileNumberSnapshot"]);
+                if (r["GSTRegisteredSnapshot"] != DBNull.Value)
+                {
+                    bool gstRegistered = Convert.ToBoolean(r["GSTRegisteredSnapshot"]);
+                    AppendReceiptRow(details, "GST registered", gstRegistered ? "Yes" : "No");
+                    if (gstRegistered)
+                        AppendOptionalReceiptRow(details, "GSTIN", r["GSTINSnapshot"]);
+                }
+                AppendOptionalReceiptRow(details, "Rent type", r["RentTypeSnapshot"]);
+                if (r["RentAmountSnapshot"] != DBNull.Value)
+                    AppendAmountRow(details, "Applicable rent", r["RentAmountSnapshot"]);
+            }
             AppendReceiptRow(details, "Payment date", Convert.ToDateTime(r["IssueDate"]).ToString("dd-MM-yyyy"));
+            AppendOptionalReceiptRow(details, "Transaction ID",
+                r["GatewayPaymentId"] == DBNull.Value ? r["TransactionId"] : r["GatewayPaymentId"]);
+            AppendOptionalReceiptRow(details, "Gateway order ID", r["GatewayOrderId"]);
 
             if (isPheriParvana)
             {
@@ -255,6 +300,14 @@ namespace MandaiSystem
                 .Append(System.Web.HttpUtility.HtmlEncode(label))
                 .Append("</dt><dd>").Append(System.Web.HttpUtility.HtmlEncode(value ?? ""))
                 .Append("</dd></div>");
+        }
+
+        static void AppendOptionalReceiptRow(StringBuilder html, string label, object value)
+        {
+            if (value == null || value == DBNull.Value ||
+                string.IsNullOrWhiteSpace(Convert.ToString(value)))
+                return;
+            AppendReceiptRow(html, label, Convert.ToString(value));
         }
 
         static void AppendAmountRow(StringBuilder html, string label, object value)

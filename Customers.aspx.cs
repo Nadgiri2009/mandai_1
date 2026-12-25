@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 
@@ -14,22 +15,23 @@ namespace MandaiSystem
             lblMessage.Text = "";
             var term = "%" + txtSearch.Text.Trim() + "%";
             string receiptTypeFilter = Security.ReceiptTypeVisibilityPredicate();
+            string marketScope = Security.ReceiptMarketScopePredicate();
             var table = Database.Table(
                 @"SELECT DISTINCT c.CustomerId,c.FullName,c.MobileNumber,c.Email
                   FROM Customers c
                   LEFT JOIN PropertyDetails p ON p.CustomerId=c.CustomerId
                     AND EXISTS (SELECT 1 FROM New_Receipts r
-                                WHERE r.PropertyId=p.PropertyId AND " + receiptTypeFilter + @")
+                                WHERE r.PropertyId=p.PropertyId AND " + receiptTypeFilter + marketScope + @")
                   LEFT JOIN Markets m ON m.MarketId=p.MarketId
                   WHERE (c.FullName LIKE @Term OR c.MobileNumber LIKE @Term OR c.Email LIKE @Term
                      OR p.OtaGaleNo LIKE @Term OR m.MarketName LIKE @Term
                      OR EXISTS (SELECT 1 FROM New_Receipts r
                                 WHERE r.CustomerId=c.CustomerId AND r.ReceiptNumber LIKE @Term
-                                  AND " + receiptTypeFilter + @"))
+                                  AND " + receiptTypeFilter + marketScope + @"))
                     AND EXISTS (SELECT 1 FROM New_Receipts r
-                                WHERE r.CustomerId=c.CustomerId AND " + receiptTypeFilter + @")
+                                WHERE r.CustomerId=c.CustomerId AND " + receiptTypeFilter + marketScope + @")
                   ORDER BY c.FullName",
-                new SqlParameter("@Term", term));
+                CustomerSearchParameters(new SqlParameter("@Term", term)));
             table.Columns.Add("Properties", typeof(string));
             table.Columns.Add("ReceiptHistory", typeof(string));
             foreach (DataRow row in table.Rows)
@@ -39,15 +41,15 @@ namespace MandaiSystem
                     @"SELECT DISTINCT p.OtaGaleNo,m.MarketName,p.ClosedAt FROM PropertyDetails p
                       INNER JOIN Markets m ON m.MarketId=p.MarketId
                       INNER JOIN New_Receipts r ON r.PropertyId=p.PropertyId
-                      WHERE p.CustomerId=@Id AND " + receiptTypeFilter,
-                    new SqlParameter("@Id", id));
+                      WHERE p.CustomerId=@Id AND " + receiptTypeFilter + marketScope,
+                    CustomerSearchParameters(new SqlParameter("@Id", id)));
                 string propertyText = "";
                 foreach (DataRow p in props.Rows)
                     propertyText += Convert.ToString(p["OtaGaleNo"]) + " - " + Convert.ToString(p["MarketName"]) + "<br/>";
                 row["Properties"] = string.IsNullOrEmpty(propertyText) ? "None" : propertyText;
                 var receipts = Database.Table(
-                    "SELECT r.ReceiptNumber,r.IssueDate,r.TotalAmount,r.Status FROM New_Receipts r WHERE r.CustomerId=@Id AND r.IsDeleted=0 AND " + receiptTypeFilter + " ORDER BY r.IssueDate DESC",
-                    new SqlParameter("@Id", id));
+                    "SELECT r.ReceiptNumber,r.IssueDate,r.TotalAmount,r.Status FROM New_Receipts r WHERE r.CustomerId=@Id AND r.IsDeleted=0 AND " + receiptTypeFilter + marketScope + " ORDER BY r.IssueDate DESC",
+                    CustomerSearchParameters(new SqlParameter("@Id", id)));
                 string receiptText = "";
                 foreach (DataRow r in receipts.Rows)
                     receiptText += Convert.ToString(r["ReceiptNumber"]) + " - &#8377;" + Convert.ToDecimal(r["TotalAmount"]).ToString("N2") + " (" + Convert.ToString(r["Status"]) + ")<br/>";
@@ -55,6 +57,14 @@ namespace MandaiSystem
             }
             gvCustomers.DataSource = table;
             gvCustomers.DataBind();
+        }
+
+        static SqlParameter[] CustomerSearchParameters(params SqlParameter[] parameters)
+        {
+            var values = new List<SqlParameter>(parameters);
+            if (Security.IsMarketScopedRole())
+                values.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
+            return values.ToArray();
         }
     }
 }

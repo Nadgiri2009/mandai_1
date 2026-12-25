@@ -81,6 +81,68 @@
 
     <asp:Panel runat="server" ID="pnlCustomers" Visible="false" CssClass="card">
         <h2><asp:Literal runat="server" ID="ltCustomerTitle" Text="Gale Customer Master" /></h2>
+        <asp:Panel runat="server" ID="pnlGalePropertyAdmin" Visible="false" CssClass="gale-property-admin">
+            <h3>Gale / Property Information</h3>
+            <p class="muted">Search a Gale property by number or its linked PTN. Owner information is kept on the market-specific property record and does not change older receipts.</p>
+            <div class="toolbar">
+                <div class="field">
+                    <asp:Label runat="server" AssociatedControlID="ddlGalePropertyMarket" Text="Market" />
+                    <asp:DropDownList runat="server" ID="ddlGalePropertyMarket" CssClass="select" />
+                </div>
+                <div class="field">
+                    <asp:Label runat="server" AssociatedControlID="txtGalePropertySearch" Text="Gale No or linked PTN" />
+                    <asp:TextBox runat="server" ID="txtGalePropertySearch" CssClass="input" MaxLength="50" />
+                </div>
+                <asp:Button runat="server" ID="btnFindGaleProperty" CssClass="button secondary" Text="Find property" OnClick="btnFindGaleProperty_Click" />
+            </div>
+            <asp:GridView runat="server" ID="gvGaleProperties" AutoGenerateColumns="false" CssClass="table-wrap"
+                OnRowCommand="gvGaleProperties_RowCommand">
+                <Columns>
+                    <asp:BoundField DataField="OtaGaleNo" HeaderText="Gale No" />
+                    <asp:BoundField DataField="PTNNumber" HeaderText="PTN" />
+                    <asp:BoundField DataField="FullName" HeaderText="Linked customer" />
+                    <asp:TemplateField HeaderText="Action">
+                        <ItemTemplate>
+                            <asp:LinkButton runat="server" CommandName="SelectGaleProperty"
+                                CommandArgument='<%# Eval("PropertyId") %>' CssClass="button secondary">Edit property</asp:LinkButton>
+                        </ItemTemplate>
+                    </asp:TemplateField>
+                </Columns>
+                <EmptyDataTemplate>No Gale properties match the selected market and search.</EmptyDataTemplate>
+            </asp:GridView>
+            <asp:HiddenField runat="server" ID="hfGalePropertyId" />
+            <div class="grid">
+                <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleLocation" Text="Gale Location" /><asp:TextBox runat="server" ID="txtGaleLocation" CssClass="input" MaxLength="200" /></div>
+                <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleOwner" Text="Gale Owner" /><asp:TextBox runat="server" ID="txtGaleOwner" CssClass="input" MaxLength="150" /></div>
+                <div class="field"><asp:Label runat="server" AssociatedControlID="txtOwnerMobileNumber" Text="Mobile Number" /><asp:TextBox runat="server" ID="txtOwnerMobileNumber" CssClass="input" MaxLength="10" inputmode="numeric" /></div>
+                <div class="field"><asp:Label runat="server" AssociatedControlID="ddlGaleGSTRegistered" Text="GST Registered" />
+                    <asp:DropDownList runat="server" ID="ddlGaleGSTRegistered" ClientIDMode="Static" CssClass="select">
+                        <asp:ListItem Text="Not recorded" Value="" />
+                        <asp:ListItem Text="Yes" Value="Yes" />
+                        <asp:ListItem Text="No" Value="No" />
+                    </asp:DropDownList>
+                </div>
+                <div class="field" id="galeGstinField"><asp:Label runat="server" AssociatedControlID="txtGaleGSTIN" Text="GSTIN" /><asp:TextBox runat="server" ID="txtGaleGSTIN" ClientIDMode="Static" CssClass="input" MaxLength="15" /></div>
+                <div class="field"><asp:Label runat="server" AssociatedControlID="ddlGaleRentType" Text="Rent Type" />
+                    <asp:DropDownList runat="server" ID="ddlGaleRentType" CssClass="select">
+                        <asp:ListItem Text="Not recorded" Value="" />
+                        <asp:ListItem Text="Monthly" Value="Monthly" />
+                        <asp:ListItem Text="Yearly" Value="Yearly" />
+                    </asp:DropDownList>
+                </div>
+                <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleRentAmount" Text="Monthly / Yearly Rent" /><asp:TextBox runat="server" ID="txtGaleRentAmount" CssClass="input" TextMode="Number" min="0" step="0.01" inputmode="decimal" /></div>
+                <div class="field wide"><asp:Label runat="server" AssociatedControlID="txtGaleOwnerAddress" Text="Address" /><asp:TextBox runat="server" ID="txtGaleOwnerAddress" CssClass="textarea" TextMode="MultiLine" MaxLength="500" /></div>
+                <asp:Panel runat="server" ID="pnlGaleSensitiveDetails" CssClass="grid wide" Visible="false">
+                    <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleAccountHolder" Text="Account Holder Name" /><asp:TextBox runat="server" ID="txtGaleAccountHolder" CssClass="input" MaxLength="150" /></div>
+                    <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleBankAccount" Text="Bank Account Number" /><asp:TextBox runat="server" ID="txtGaleBankAccount" CssClass="input" MaxLength="18" inputmode="numeric" autocomplete="off" /></div>
+                    <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleIFSC" Text="IFSC Code" /><asp:TextBox runat="server" ID="txtGaleIFSC" CssClass="input" MaxLength="11" autocapitalize="characters" /></div>
+                    <div class="field"><asp:Label runat="server" AssociatedControlID="txtGaleBranch" Text="Branch" /><asp:TextBox runat="server" ID="txtGaleBranch" CssClass="input" MaxLength="150" /></div>
+                    <div class="field wide"><asp:Label runat="server" AssociatedControlID="txtGaleOwnerPermanentLocation" Text="Gale Owner Permanent Location" /><asp:TextBox runat="server" ID="txtGaleOwnerPermanentLocation" CssClass="textarea" TextMode="MultiLine" MaxLength="500" /></div>
+                </asp:Panel>
+            </div>
+            <asp:Button runat="server" ID="btnSaveGaleProperty" CssClass="button" Text="Save Gale property information" OnClick="btnSaveGaleProperty_Click" />
+            <asp:Button runat="server" ID="btnClearGaleProperty" CssClass="button secondary" Text="Clear form" OnClick="btnClearGaleProperty_Click" CausesValidation="false" />
+        </asp:Panel>
         <asp:FileUpload runat="server" ID="fuCustomer" accept=".xlsx" />
         <asp:Button runat="server" ID="btnPreviewCustomer" CssClass="button" Text="Preview Excel" OnClick="btnPreviewCustomer_Click" />
         <asp:Button runat="server" ID="btnImportInitialCustomer" CssClass="button secondary" Text="Import supplied workbook" OnClick="btnImportInitialCustomer_Click" />
@@ -260,4 +322,23 @@
             <EmptyDataTemplate>No zones are configured.</EmptyDataTemplate>
         </asp:GridView>
     </asp:Panel>
+    <script type="text/javascript">
+        (function () {
+            var registered = document.getElementById('ddlGaleGSTRegistered');
+            var gstin = document.getElementById('galeGstinField');
+            function updateGstinVisibility() {
+                if (registered && gstin) {
+                    gstin.hidden = registered.value !== 'Yes';
+                    if (registered.value === 'No') {
+                        var gstinInput = document.getElementById('txtGaleGSTIN');
+                        if (gstinInput) gstinInput.value = '';
+                    }
+                }
+            }
+            if (registered) {
+                registered.addEventListener('change', updateGstinVisibility);
+                updateGstinVisibility();
+            }
+        })();
+    </script>
 </asp:Content>

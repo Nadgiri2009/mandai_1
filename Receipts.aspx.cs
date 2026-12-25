@@ -51,18 +51,9 @@ namespace MandaiSystem
                         LEFT JOIN dbo.PethMaster pm ON pm.PethId=r.PethId
                         WHERE r.IsDeleted=0 AND " + Security.ReceiptTypeVisibilityPredicate();
             var parameters = new List<SqlParameter>();
-            var role = Security.CurrentRole();
-            if (role == "Market Officer")
-            {
-                sql += @" AND r.MarketId IN (SELECT MarketId FROM EmployeeMarketAssignment
-                          WHERE UserId=@UserId AND IsActive=1 AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
+            sql += Security.ReceiptMarketScopePredicate();
+            if (Security.IsMarketScopedRole())
                 parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
-            }
-            else if (role == "Employee")
-            {
-                sql += " AND r.EmployeeUserId=@UserId";
-                parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
-            }
             if (!string.IsNullOrEmpty(ddlEmployee.SelectedValue))
             {
                 sql += " AND r.EmployeeUserId=@EmployeeId";

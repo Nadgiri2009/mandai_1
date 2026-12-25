@@ -25,13 +25,9 @@ namespace MandaiSystem
             parameters.Add(new SqlParameter("@From", from));
             parameters.Add(new SqlParameter("@To", to));
             string receiptTypeFilter = Security.ReceiptTypeVisibilityPredicate();
-            var scope = "";
-            if (Security.CurrentRole() == "Market Officer")
-            {
-                scope = @" AND r.MarketId IN (SELECT MarketId FROM EmployeeMarketAssignment
-                          WHERE UserId=@UserId AND IsActive=1)";
+            string scope = Security.ReceiptMarketScopePredicate();
+            if (Security.IsMarketScopedRole())
                 parameters.Add(new SqlParameter("@UserId", Security.CurrentUserId()));
-            }
             string sql;
             if (ddlGroup.SelectedValue == "employee")
                 sql = @"SELECT u.FullName AS SummaryKey,SUM(r.TotalAmount) AS TotalAmount,COUNT(*) AS ReceiptCount

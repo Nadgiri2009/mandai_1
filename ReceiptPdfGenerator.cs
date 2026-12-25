@@ -126,10 +126,34 @@ public static class ReceiptPdfGenerator
         string validTo = DateText(receipt, "LicenseValidTo");
         bool isPheriParvana = Security.IsPheriParvanaType(Text(receipt, "TypeName"));
         bool isHawker = string.Equals(Text(receipt, "TypeName"), "Hawker", StringComparison.OrdinalIgnoreCase);
-        string propertyNumber = Text(receipt, "OtaGaleNo");
+        string propertyNumber = string.Equals(Text(receipt, "TypeName"), "Gale", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(Text(receipt, "GaleNoSnapshot"))
+            ? Text(receipt, "GaleNoSnapshot")
+            : Text(receipt, "OtaGaleNo");
         if (!isPheriParvana && !string.IsNullOrWhiteSpace(propertyNumber))
             lines.Add(new ReceiptLine((isHawker ? "HAWKER/PROPERTY: " : "OTA/GALE: ") +
                 propertyNumber, regular, false, false));
+        if (string.Equals(Text(receipt, "TypeName"), "Gale", StringComparison.OrdinalIgnoreCase))
+        {
+            AddOptionalDetail(lines, "Gale location", Text(receipt, "GaleLocationSnapshot"), regular);
+            AddOptionalDetail(lines, "Gale owner", Text(receipt, "GaleOwnerSnapshot"), regular);
+            AddOptionalDetail(lines, "Owner address", Text(receipt, "OwnerAddressSnapshot"), regular);
+            AddOptionalDetail(lines, "Owner mobile", Text(receipt, "OwnerMobileNumberSnapshot"), regular);
+            if (receipt.Table.Columns.Contains("GSTRegisteredSnapshot") &&
+                receipt["GSTRegisteredSnapshot"] != DBNull.Value)
+            {
+                bool gstRegistered = Convert.ToBoolean(receipt["GSTRegisteredSnapshot"]);
+                lines.Add(new ReceiptLine("GST registered: " + (gstRegistered ? "Yes" : "No"),
+                    regular, false, false));
+                if (gstRegistered)
+                    AddOptionalDetail(lines, "GSTIN", Text(receipt, "GSTINSnapshot"), regular);
+            }
+            AddOptionalDetail(lines, "Rent type", Text(receipt, "RentTypeSnapshot"), regular);
+            if (receipt.Table.Columns.Contains("RentAmountSnapshot") &&
+                receipt["RentAmountSnapshot"] != DBNull.Value)
+                lines.Add(new ReceiptLine("Applicable rent: Rs. " +
+                    Money(receipt, "RentAmountSnapshot"), regular, false, false));
+        }
         if (isPheriParvana)
         {
             string applicantAddress = Text(receipt, "ApplicantAddress").Replace("\r", " ").Replace("\n", " ");
@@ -151,6 +175,11 @@ public static class ReceiptPdfGenerator
 
         lines.Add(new ReceiptLine("Collected by: " + Text(receipt, "EmployeeName"), regular, false, false));
         lines.Add(new ReceiptLine("Payment mode: " + Text(receipt, "PaymentMode"), regular, false, false));
+        AddOptionalDetail(lines, "Transaction ID",
+            Text(receipt, "GatewayPaymentId").Length > 0
+                ? Text(receipt, "GatewayPaymentId")
+                : Text(receipt, "TransactionId"), regular);
+        AddOptionalDetail(lines, "Gateway order ID", Text(receipt, "GatewayOrderId"), regular);
         string paymentStatus = Text(receipt, "Status");
         if (receipt.Table.Columns.Contains("RemainingPendingAmount") &&
             receipt["RemainingPendingAmount"] != DBNull.Value &&
@@ -192,6 +221,12 @@ public static class ReceiptPdfGenerator
                 regular, false, false));
         }
         return lines;
+    }
+
+    static void AddOptionalDetail(List<ReceiptLine> lines, string label, string value, Font font)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            lines.Add(new ReceiptLine(label + ": " + value, font, false, false));
     }
 
     static string JoinLocalizedNames(string marathi, string english)

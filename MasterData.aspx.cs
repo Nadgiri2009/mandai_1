@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -59,6 +60,8 @@ namespace MandaiSystem
 
         protected void Page_Load(object sender, EventArgs e)
         {
+            ((Panel)pnlCustomers.FindControl("pnlGaleSensitiveDetails")).Visible =
+                Security.CurrentRole() == "SuperAdmin";
             if (Security.CurrentRole() != "SuperAdmin" && Security.CurrentRole() != "Admin")
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "MasterData", null,
@@ -74,6 +77,7 @@ namespace MandaiSystem
                     ddlSection.SelectedValue = section;
                 else ddlSection.SelectedValue = "Peth";
                 ShowSection();
+                LoadGalePropertyMarkets();
                 LoadPeth();
                 LoadCustomers();
                 if (ddlSection.SelectedValue == "Market2")
@@ -93,6 +97,7 @@ namespace MandaiSystem
             btnCancelCustomer.Visible = false;
             ClearMarket2Preview();
             ShowSection();
+            LoadGalePropertyMarkets();
             LoadCustomers();
             if (ddlSection.SelectedValue == "Market2")
                 LoadMarket2Records();
@@ -105,10 +110,411 @@ namespace MandaiSystem
             pnlCustomers.Visible = section == "Gale" || section == "Ota";
             pnlMarket2.Visible = section == "Market2";
             pnlZones.Visible = section == "Zone";
+            ((Panel)pnlCustomers.FindControl("pnlGalePropertyAdmin")).Visible = section == "Gale";
             pnlCustomerOtaNumber.Visible = section == "Ota";
             ltCustomerTitle.Text = section == "Ota"
                 ? "Ota Customer Master"
                 : "Gale Customer Master";
+        }
+
+        void LoadGalePropertyMarkets()
+        {
+            var marketList = (DropDownList)pnlCustomers.FindControl("ddlGalePropertyMarket");
+            marketList.DataSource = Database.Table(
+                "SELECT MarketId,MarketName FROM dbo.Markets WHERE IsActive=1 ORDER BY MarketName");
+            marketList.DataTextField = "MarketName";
+            marketList.DataValueField = "MarketId";
+            marketList.DataBind();
+            marketList.Items.Insert(0, new ListItem("Select market...", ""));
+        }
+
+        protected void btnFindGaleProperty_Click(object sender, EventArgs e)
+        {
+            if (!IsMasterDataAdministrator())
+                return;
+            BindGaleProperties();
+        }
+
+        void BindGaleProperties()
+        {
+            var marketList = (DropDownList)pnlCustomers.FindControl("ddlGalePropertyMarket");
+            var searchBox = (TextBox)pnlCustomers.FindControl("txtGalePropertySearch");
+            var grid = (GridView)pnlCustomers.FindControl("gvGaleProperties");
+            int marketId;
+            if (!int.TryParse(marketList.SelectedValue, out marketId))
+            {
+                grid.DataSource = null;
+                grid.DataBind();
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select a market before searching for a Gale property.";
+                return;
+            }
+
+            string search = (searchBox.Text ?? "").Trim();
+            var properties = Database.Table(
+                @"SELECT DISTINCT pd.PropertyId,pd.OtaGaleNo,i.PtnNumber,c.FullName
+                  FROM dbo.PropertyDetails pd
+                  INNER JOIN dbo.Markets m ON m.MarketId=pd.MarketId AND m.IsActive=1
+                  LEFT JOIN dbo.Mandai i ON i.CustomerId=pd.CustomerId
+                    AND i.RecordType='CustomerIdentity' AND i.IsActive=1
+                  LEFT JOIN dbo.Customers c ON c.CustomerId=pd.CustomerId
+                  WHERE pd.MarketId=@MarketId
+                    AND (UPPER(COALESCE(pd.PropertyType,''))='GALE'
+                         OR EXISTS (
+                             SELECT 1
+                             FROM dbo.GaleOtaCustomerMaster gm
+                             WHERE gm.IsActive=1 AND gm.SourceType='Gale'
+                               AND gm.PTNNumber=i.PtnNumber
+                               AND (NULLIF(gm.GaleOtaNumber,N'') IS NULL
+                                    OR gm.GaleOtaNumber=pd.OtaGaleNo)
+                         ))
+                    AND (@Search=N'' OR pd.OtaGaleNo LIKE @Like OR i.PtnNumber LIKE @Like)
+                  ORDER BY pd.OtaGaleNo,i.PtnNumber",
+                new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId },
+                new SqlParameter("@Search", SqlDbType.NVarChar, 50) { Value = search },
+                new SqlParameter("@Like", SqlDbType.NVarChar, 102) { Value = "%" + search + "%" });
+            grid.DataSource = properties;
+            grid.DataBind();
+            lblMessage.CssClass = "muted";
+            lblMessage.Text = properties.Rows.Count == 0
+                ? "No linked Gale properties were found. Existing owner details are not altered."
+                : properties.Rows.Count + " Gale property record(s) found.";
+        }
+
+        protected void gvGaleProperties_RowCommand(object sender, GridViewCommandEventArgs e)
+        {
+            if (e.CommandName != "SelectGaleProperty" || !IsMasterDataAdministrator())
+                return;
+            int propertyId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument), out propertyId))
+                return;
+            int marketId;
+            var marketList = (DropDownList)pnlCustomers.FindControl("ddlGalePropertyMarket");
+            if (!int.TryParse(marketList.SelectedValue, out marketId))
+                return;
+
+            DataTable record = LoadGalePropertyRecord(propertyId, marketId);
+            if (record.Rows.Count != 1)
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "The selected Gale property is no longer available in this market.";
+                return;
+            }
+            FillGalePropertyEditor(record.Rows[0]);
+            lblMessage.CssClass = "success";
+            lblMessage.Text = "Gale property loaded. Restricted bank details are visible only to the System Administrator.";
+        }
+
+        protected void btnSaveGaleProperty_Click(object sender, EventArgs e)
+        {
+            if (!IsMasterDataAdministrator())
+                return;
+
+            int propertyId;
+            int marketId;
+            if (!int.TryParse(((HiddenField)pnlCustomers.FindControl("hfGalePropertyId")).Value, out propertyId) ||
+                !int.TryParse(((DropDownList)pnlCustomers.FindControl("ddlGalePropertyMarket")).SelectedValue, out marketId))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Find and select a Gale property before saving.";
+                return;
+            }
+
+            string gstStatus = ((DropDownList)pnlCustomers.FindControl("ddlGaleGSTRegistered")).SelectedValue;
+            bool? gstRegistered = gstStatus == "Yes" ? (bool?)true :
+                gstStatus == "No" ? (bool?)false : null;
+            string gstin = ((TextBox)pnlCustomers.FindControl("txtGaleGSTIN")).Text.Trim().ToUpperInvariant();
+            string ownerMobile = ((TextBox)pnlCustomers.FindControl("txtOwnerMobileNumber")).Text.Trim();
+            bool canManageSensitiveFields = Security.CurrentRole() == "SuperAdmin";
+            string accountNumber = canManageSensitiveFields
+                ? ((TextBox)pnlCustomers.FindControl("txtGaleBankAccount")).Text.Trim() : "";
+            string ifsc = canManageSensitiveFields
+                ? ((TextBox)pnlCustomers.FindControl("txtGaleIFSC")).Text.Trim().ToUpperInvariant() : "";
+            string rentType = ((DropDownList)pnlCustomers.FindControl("ddlGaleRentType")).SelectedValue;
+            string rentText = ((TextBox)pnlCustomers.FindControl("txtGaleRentAmount")).Text.Trim();
+            decimal rentAmount = 0m;
+            bool hasRentAmount = !string.IsNullOrWhiteSpace(rentText);
+
+            var lengthLimits = new Dictionary<string, int>
+            {
+                { "txtGaleLocation", 200 }, { "txtGaleOwner", 150 },
+                { "txtGaleOwnerAddress", 500 }, { "txtGaleAccountHolder", 150 },
+                { "txtGaleBranch", 150 }, { "txtGaleOwnerPermanentLocation", 500 }
+            };
+            foreach (var limit in lengthLimits)
+            {
+                if (((TextBox)pnlCustomers.FindControl(limit.Key)).Text.Trim().Length > limit.Value)
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "One or more Gale property fields exceed the supported length.";
+                    return;
+                }
+            }
+            if (!GalePropertyValidation.IsValidMobile(ownerMobile))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Enter a valid 10-digit mobile number, or leave it blank.";
+                return;
+            }
+            if ((gstRegistered == true && !GalePropertyValidation.IsValidGstin(gstin)) ||
+                (gstRegistered != true && !string.IsNullOrWhiteSpace(gstin)))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = gstRegistered == true
+                    ? "Enter a valid 15-character GSTIN for a GST-registered Gale owner."
+                    : "GSTIN can be stored only when GST Registered is Yes.";
+                return;
+            }
+            if (canManageSensitiveFields && !GalePropertyValidation.IsValidIfsc(ifsc))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Enter a valid 11-character IFSC code, or leave it blank.";
+                return;
+            }
+            if (canManageSensitiveFields && !GalePropertyValidation.IsValidBankAccountNumber(accountNumber))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Enter a 6-18 digit bank account number, or leave it blank.";
+                return;
+            }
+            if ((rentType != "" && rentType != "Monthly" && rentType != "Yearly") ||
+                (rentType == "" && hasRentAmount) ||
+                (rentType != "" && (!hasRentAmount ||
+                 !decimal.TryParse(rentText, NumberStyles.Number, CultureInfo.InvariantCulture, out rentAmount) ||
+                 rentAmount < 0m || rentAmount > 9999999999.99m ||
+                 decimal.Round(rentAmount, 2) != rentAmount)))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "Select Monthly or Yearly rent and enter a non-negative amount, or leave both blank.";
+                return;
+            }
+            if (rentType == "" && !hasRentAmount)
+                rentAmount = 0m;
+
+            using (var connection = Database.OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                bool committed = false;
+                try
+                {
+                    if (!IsGalePropertyInMarket(connection, transaction, propertyId, marketId))
+                        throw new InvalidOperationException("The selected Gale property is no longer available in this market.");
+
+                    var before = ReadAuditRow(connection, transaction,
+                        @"SELECT PropertyId,MarketId,OtaGaleNo,GaleLocation,GaleOwner,OwnerAddress,
+                                 OwnerMobileNumber,GSTRegistered,
+                                 CASE WHEN GSTIN IS NULL THEN 0 ELSE 1 END AS GSTINConfigured,
+                                 RentType,RentAmount,
+                                 CASE WHEN BankAccountNumber IS NULL THEN 0 ELSE 1 END AS BankAccountConfigured,
+                                 CASE WHEN IFSCCode IS NULL THEN 0 ELSE 1 END AS IFSCConfigured
+                          FROM dbo.PropertyDetails WHERE PropertyId=@Id", propertyId);
+                    string sensitiveAssignments = canManageSensitiveFields
+                        ? @"BankAccountNumber=@BankAccount,AccountHolderName=@AccountHolder,
+                              IFSCCode=@IFSC,Branch=@Branch,OwnerPermanentLocation=@PermanentLocation,"
+                        : "";
+                    using (var update = new SqlCommand(
+                        @"UPDATE dbo.PropertyDetails
+                          SET GaleLocation=@GaleLocation,GaleOwner=@GaleOwner,OwnerAddress=@OwnerAddress,
+                              OwnerMobileNumber=@Mobile,GSTRegistered=@GSTRegistered,GSTIN=@GSTIN,
+                              " + sensitiveAssignments + @"RentType=@RentType,RentAmount=@RentAmount
+                          WHERE PropertyId=@PropertyId AND MarketId=@MarketId",
+                        connection, transaction))
+                    {
+                        update.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
+                        update.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                        AddTextParameter(update, "@GaleLocation",
+                            ((TextBox)pnlCustomers.FindControl("txtGaleLocation")).Text, 200);
+                        AddTextParameter(update, "@GaleOwner",
+                            ((TextBox)pnlCustomers.FindControl("txtGaleOwner")).Text, 150);
+                        AddTextParameter(update, "@OwnerAddress",
+                            ((TextBox)pnlCustomers.FindControl("txtGaleOwnerAddress")).Text, 500);
+                        AddTextParameter(update, "@Mobile", ownerMobile, 10, SqlDbType.VarChar);
+                        update.Parameters.Add("@GSTRegistered", SqlDbType.Bit).Value =
+                            gstRegistered.HasValue ? (object)gstRegistered.Value : DBNull.Value;
+                        AddTextParameter(update, "@GSTIN",
+                            gstin, 15, SqlDbType.VarChar);
+                        if (canManageSensitiveFields)
+                        {
+                            AddTextParameter(update, "@BankAccount",
+                                accountNumber, 18, SqlDbType.VarChar);
+                            AddTextParameter(update, "@AccountHolder",
+                                ((TextBox)pnlCustomers.FindControl("txtGaleAccountHolder")).Text, 150);
+                            AddTextParameter(update, "@IFSC", ifsc, 11, SqlDbType.VarChar);
+                            AddTextParameter(update, "@Branch",
+                                ((TextBox)pnlCustomers.FindControl("txtGaleBranch")).Text, 150);
+                            AddTextParameter(update, "@PermanentLocation",
+                                ((TextBox)pnlCustomers.FindControl("txtGaleOwnerPermanentLocation")).Text, 500);
+                        }
+                        AddTextParameter(update, "@RentType",
+                            rentType, 10, SqlDbType.VarChar);
+                        var rentParameter = update.Parameters.Add("@RentAmount", SqlDbType.Decimal);
+                        rentParameter.Precision = 12;
+                        rentParameter.Scale = 2;
+                        rentParameter.Value = rentType == ""
+                            ? (object)DBNull.Value : rentAmount;
+                        if (update.ExecuteNonQuery() != 1)
+                            throw new InvalidOperationException("The Gale property was not updated.");
+                    }
+                    var after = ReadAuditRow(connection, transaction,
+                        @"SELECT PropertyId,MarketId,OtaGaleNo,GaleLocation,GaleOwner,OwnerAddress,
+                                 OwnerMobileNumber,GSTRegistered,
+                                 CASE WHEN GSTIN IS NULL THEN 0 ELSE 1 END AS GSTINConfigured,
+                                 RentType,RentAmount,
+                                 CASE WHEN BankAccountNumber IS NULL THEN 0 ELSE 1 END AS BankAccountConfigured,
+                                 CASE WHEN IFSCCode IS NULL THEN 0 ELSE 1 END AS IFSCConfigured
+                          FROM dbo.PropertyDetails WHERE PropertyId=@Id", propertyId);
+                    AuditLogger.Write(connection, transaction, Context, "UPDATE", "GaleProperty",
+                        propertyId.ToString(CultureInfo.InvariantCulture),
+                        canManageSensitiveFields
+                            ? "Updated Gale owner, contact, GST, rent, and restricted bank master information."
+                            : "Updated Gale owner, contact, GST, and rent master information; restricted bank data was unchanged.",
+                        before, after, true, null);
+                    transaction.Commit();
+                    committed = true;
+                }
+                catch (Exception ex)
+                {
+                    if (!committed)
+                        transaction.Rollback();
+                    AuditLogger.Write(Context, "UPDATE_FAILED", "GaleProperty",
+                        propertyId.ToString(CultureInfo.InvariantCulture),
+                        "Gale property master update failed.", null, null, false,
+                        "The property update transaction did not complete.");
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = ex.Message;
+                    return;
+                }
+            }
+            DataTable savedRecord = LoadGalePropertyRecord(propertyId, marketId);
+            if (savedRecord.Rows.Count == 1)
+                FillGalePropertyEditor(savedRecord.Rows[0]);
+            BindGaleProperties();
+            lblMessage.CssClass = "success";
+            lblMessage.Text = "Gale property information saved.";
+        }
+
+        protected void btnClearGaleProperty_Click(object sender, EventArgs e)
+        {
+            if (!IsMasterDataAdministrator())
+                return;
+            ClearGalePropertyEditor();
+            lblMessage.CssClass = "muted";
+            lblMessage.Text = "Property edit form cleared.";
+        }
+
+        bool IsMasterDataAdministrator()
+        {
+            bool permitted = Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin";
+            if (!permitted)
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "GaleProperty", null,
+                    "Unauthorized attempt to manage Gale property information.",
+                    null, null, false, "Administrator role required.");
+                Response.StatusCode = 403;
+                return false;
+            }
+            return true;
+        }
+
+        DataTable LoadGalePropertyRecord(int propertyId, int marketId)
+        {
+            return Database.Table(
+                @"SELECT pd.PropertyId,pd.MarketId,pd.OtaGaleNo,pd.GaleLocation,pd.GaleOwner,
+                         pd.OwnerAddress,pd.OwnerMobileNumber,pd.GSTRegistered,pd.GSTIN,
+                         pd.BankAccountNumber,pd.AccountHolderName,pd.IFSCCode,pd.Branch,
+                         pd.OwnerPermanentLocation,pd.RentType,pd.RentAmount
+                  FROM dbo.PropertyDetails pd
+                  INNER JOIN dbo.Markets m ON m.MarketId=pd.MarketId AND m.IsActive=1
+                  WHERE pd.PropertyId=@PropertyId AND pd.MarketId=@MarketId
+                    AND (UPPER(COALESCE(pd.PropertyType,''))='GALE'
+                         OR EXISTS (
+                             SELECT 1 FROM dbo.Mandai i
+                             INNER JOIN dbo.GaleOtaCustomerMaster gm
+                               ON gm.PTNNumber=i.PtnNumber AND gm.IsActive=1 AND gm.SourceType='Gale'
+                             WHERE i.CustomerId=pd.CustomerId AND i.RecordType='CustomerIdentity'
+                               AND i.IsActive=1
+                               AND (NULLIF(gm.GaleOtaNumber,N'') IS NULL
+                                    OR gm.GaleOtaNumber=pd.OtaGaleNo)
+                         ))",
+                new SqlParameter("@PropertyId", SqlDbType.Int) { Value = propertyId },
+                new SqlParameter("@MarketId", SqlDbType.Int) { Value = marketId });
+        }
+
+        bool IsGalePropertyInMarket(SqlConnection connection, SqlTransaction transaction,
+            int propertyId, int marketId)
+        {
+            using (var command = new SqlCommand(
+                @"SELECT COUNT(*) FROM dbo.PropertyDetails pd WITH (UPDLOCK,HOLDLOCK)
+                  WHERE pd.PropertyId=@PropertyId AND pd.MarketId=@MarketId
+                    AND EXISTS (SELECT 1 FROM dbo.Markets m
+                                WHERE m.MarketId=pd.MarketId AND m.IsActive=1)
+                    AND (UPPER(COALESCE(pd.PropertyType,''))='GALE'
+                         OR EXISTS (
+                             SELECT 1 FROM dbo.Mandai i
+                             INNER JOIN dbo.GaleOtaCustomerMaster gm
+                               ON gm.PTNNumber=i.PtnNumber AND gm.IsActive=1 AND gm.SourceType='Gale'
+                             WHERE i.CustomerId=pd.CustomerId AND i.RecordType='CustomerIdentity'
+                               AND i.IsActive=1
+                               AND (NULLIF(gm.GaleOtaNumber,N'') IS NULL
+                                    OR gm.GaleOtaNumber=pd.OtaGaleNo)
+                         ))",
+                connection, transaction))
+            {
+                command.Parameters.Add("@PropertyId", SqlDbType.Int).Value = propertyId;
+                command.Parameters.Add("@MarketId", SqlDbType.Int).Value = marketId;
+                return Convert.ToInt32(command.ExecuteScalar()) == 1;
+            }
+        }
+
+        void FillGalePropertyEditor(DataRow row)
+        {
+            ((HiddenField)pnlCustomers.FindControl("hfGalePropertyId")).Value =
+                Convert.ToString(row["PropertyId"], CultureInfo.InvariantCulture);
+            ((TextBox)pnlCustomers.FindControl("txtGaleLocation")).Text = Convert.ToString(row["GaleLocation"]);
+            ((TextBox)pnlCustomers.FindControl("txtGaleOwner")).Text = Convert.ToString(row["GaleOwner"]);
+            ((TextBox)pnlCustomers.FindControl("txtGaleOwnerAddress")).Text = Convert.ToString(row["OwnerAddress"]);
+            ((TextBox)pnlCustomers.FindControl("txtOwnerMobileNumber")).Text = Convert.ToString(row["OwnerMobileNumber"]);
+            ((DropDownList)pnlCustomers.FindControl("ddlGaleGSTRegistered")).SelectedValue =
+                row["GSTRegistered"] == DBNull.Value ? "" :
+                Convert.ToBoolean(row["GSTRegistered"]) ? "Yes" : "No";
+            ((TextBox)pnlCustomers.FindControl("txtGaleGSTIN")).Text = Convert.ToString(row["GSTIN"]);
+            bool canViewSensitiveFields = Security.CurrentRole() == "SuperAdmin";
+            ((TextBox)pnlCustomers.FindControl("txtGaleBankAccount")).Text = canViewSensitiveFields
+                ? Convert.ToString(row["BankAccountNumber"]) : "";
+            ((TextBox)pnlCustomers.FindControl("txtGaleAccountHolder")).Text = canViewSensitiveFields
+                ? Convert.ToString(row["AccountHolderName"]) : "";
+            ((TextBox)pnlCustomers.FindControl("txtGaleIFSC")).Text = canViewSensitiveFields
+                ? Convert.ToString(row["IFSCCode"]) : "";
+            ((TextBox)pnlCustomers.FindControl("txtGaleBranch")).Text = canViewSensitiveFields
+                ? Convert.ToString(row["Branch"]) : "";
+            ((TextBox)pnlCustomers.FindControl("txtGaleOwnerPermanentLocation")).Text = canViewSensitiveFields
+                ? Convert.ToString(row["OwnerPermanentLocation"]) : "";
+            ((DropDownList)pnlCustomers.FindControl("ddlGaleRentType")).SelectedValue =
+                row["RentType"] == DBNull.Value ? "" : Convert.ToString(row["RentType"]);
+            ((TextBox)pnlCustomers.FindControl("txtGaleRentAmount")).Text =
+                row["RentAmount"] == DBNull.Value ? "" :
+                Convert.ToDecimal(row["RentAmount"]).ToString("0.00", CultureInfo.InvariantCulture);
+        }
+
+        void ClearGalePropertyEditor()
+        {
+            ((HiddenField)pnlCustomers.FindControl("hfGalePropertyId")).Value = "";
+            foreach (string id in new[]
+            {
+                "txtGaleLocation","txtGaleOwner","txtGaleOwnerAddress","txtOwnerMobileNumber",
+                "txtGaleGSTIN","txtGaleBankAccount","txtGaleAccountHolder","txtGaleIFSC",
+                "txtGaleBranch","txtGaleOwnerPermanentLocation","txtGaleRentAmount"
+            })
+                ((TextBox)pnlCustomers.FindControl(id)).Text = "";
+            ((DropDownList)pnlCustomers.FindControl("ddlGaleGSTRegistered")).SelectedValue = "";
+            ((DropDownList)pnlCustomers.FindControl("ddlGaleRentType")).SelectedValue = "";
+        }
+
+        static void AddTextParameter(SqlCommand command, string name, string value,
+            int size, SqlDbType type = SqlDbType.NVarChar)
+        {
+            command.Parameters.Add(name, type, size).Value =
+                string.IsNullOrWhiteSpace(value) ? (object)DBNull.Value : value.Trim();
         }
 
         protected void btnPreviewPeth_Click(object sender, EventArgs e)

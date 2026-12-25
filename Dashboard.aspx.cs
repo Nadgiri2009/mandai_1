@@ -23,42 +23,36 @@ namespace MandaiSystem
             var role = Security.CurrentRole();
             int userId = Security.CurrentUserId();
             string receiptTypeFilter = Security.ReceiptTypeVisibilityPredicate();
-            string scope = "";
+            string scope = Security.ReceiptMarketScopePredicate();
             var parameters = new System.Collections.Generic.List<SqlParameter>();
-            if (role == "Market Officer")
-            {
-                scope = @" AND r.MarketId IN (SELECT MarketId FROM EmployeeMarketAssignment
-                           WHERE UserId=@UserId AND IsActive=1 AND (AssignedTo IS NULL OR AssignedTo>=CAST(SYSUTCDATETIME() AS DATE)))";
-                parameters.Add(new SqlParameter("@UserId", userId));
-            }
-            if (role == "Employee")
+            if (Security.IsMarketScopedRole())
                 parameters.Add(new SqlParameter("@UserId", userId));
 
             var month = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
             var today = DateTime.Today;
-            string employeeFilter = role == "Employee" ? " AND r.EmployeeUserId=@UserId" : "";
+            string employeeUserFilter = role == "Employee" ? " AND u.UserId=@UserId" : "";
 
             var todayValue = Convert.ToDecimal(Database.Scalar(
-                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.IssueDate>=@Today AND " + receiptTypeFilter + scope + employeeFilter,
+                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.IssueDate>=@Today AND " + receiptTypeFilter + scope,
                 Combine(parameters, new SqlParameter("@Today", today))));
             ltToday.Text = "₹" + todayValue.ToString("N2");
             var monthValue = Convert.ToDecimal(Database.Scalar(
-                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope + employeeFilter,
+                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope,
                 Combine(parameters, new SqlParameter("@Month", month))));
             ltMonth.Text = "₹" + monthValue.ToString("N2");
             var cashValue = Convert.ToDecimal(Database.Scalar(
-                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.PaymentMode='Cash' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope + employeeFilter,
+                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.PaymentMode='Cash' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope,
                 Combine(parameters, new SqlParameter("@Month", month))));
             ltCash.Text = "₹" + cashValue.ToString("N2");
             var onlineValue = Convert.ToDecimal(Database.Scalar(
-                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.PaymentMode<> 'Cash' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope + employeeFilter,
+                "SELECT COALESCE(SUM(TotalAmount),0) FROM New_Receipts r WHERE r.Status='Paid' AND r.PaymentMode<> 'Cash' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope,
                 Combine(parameters, new SqlParameter("@Month", month))));
             ltOnline.Text = "₹" + onlineValue.ToString("N2");
             ltCount.Text = Convert.ToString(Database.Scalar(
-                "SELECT COUNT(*) FROM New_Receipts r WHERE r.Status='Paid' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope + employeeFilter,
+                "SELECT COUNT(*) FROM New_Receipts r WHERE r.Status='Paid' AND r.IssueDate>=@Month AND " + receiptTypeFilter + scope,
                 Combine(parameters, new SqlParameter("@Month", month))));
             ltPending.Text = Convert.ToString(Database.Scalar(
-                "SELECT COUNT(*) FROM New_Receipts r WHERE r.Status='Pending' AND " + receiptTypeFilter + scope + employeeFilter,
+                "SELECT COUNT(*) FROM New_Receipts r WHERE r.Status='Pending' AND " + receiptTypeFilter + scope,
                 Combine(parameters)));
 
             var employeeData = Database.Table(
@@ -66,7 +60,7 @@ namespace MandaiSystem
                          COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.IssueDate>=@Month THEN r.TotalAmount ELSE 0 END),0) AS TotalAmount
                   FROM Users u
                   LEFT JOIN New_Receipts r ON r.EmployeeUserId=u.UserId AND " + receiptTypeFilter + @"
-                  WHERE u.IsActive=1" + scope + employeeFilter +
+                  WHERE u.IsActive=1" + employeeUserFilter + scope +
                   " GROUP BY u.FullName ORDER BY TotalAmount DESC",
                 Combine(parameters, new SqlParameter("@Month", month)));
             ViewState["EmployeeMax"] = GetMaxAmount(employeeData);
@@ -79,7 +73,7 @@ namespace MandaiSystem
                          COALESCE(SUM(CASE WHEN r.Status='Paid' AND r.IssueDate>=@Month THEN r.TotalAmount ELSE 0 END),0) AS TotalAmount
                   FROM Markets m
                   LEFT JOIN New_Receipts r ON r.MarketId=m.MarketId AND " + receiptTypeFilter + @"
-                  WHERE m.IsActive=1" + scope + employeeFilter +
+                  WHERE m.IsActive=1" + scope +
                   " GROUP BY m.MarketName ORDER BY TotalAmount DESC",
                 Combine(parameters, new SqlParameter("@Month", month)));
             ViewState["MarketMax"] = GetMaxAmount(marketData);
@@ -92,7 +86,7 @@ namespace MandaiSystem
                          r.TotalAmount,r.PaymentMode,r.Status
                   FROM New_Receipts r INNER JOIN Customers c ON c.CustomerId=r.CustomerId
                   INNER JOIN Markets m ON m.MarketId=r.MarketId
-                  WHERE r.Status='Paid' AND " + receiptTypeFilter + scope + employeeFilter +
+                  WHERE r.Status='Paid' AND " + receiptTypeFilter + scope +
                   " ORDER BY r.IssueDate DESC",
                 Combine(parameters));
             gvRecent.DataBind();

@@ -4,19 +4,21 @@
 </asp:Content>
 <asp:Content ID="Content1" ContentPlaceHolderID="MainContent" runat="server">
     <h1>New Receipt</h1>
-    <p class="muted">Entering a PTN loads its latest imported Market-2 details and rates. Administrators can adjust the suggested base amount when needed.</p>
+    <p class="muted">Entering a PTN loads its imported Market-2 details and configured rates. Rate amounts are read-only.</p>
     <asp:Label runat="server" ID="lblMessage" CssClass="error" />
     <asp:Panel runat="server" ID="pnlForm" CssClass="card">
-        <asp:Panel runat="server" ID="pnlCustomerIdentity" CssClass="field receipt-ptn-top">
-            <label>PTN Number</label>
-            <asp:TextBox runat="server" ID="txtCustomerPtn" CssClass="input" MaxLength="30"
-                AutoPostBack="true" OnTextChanged="txtCustomerPtn_TextChanged" />
-        </asp:Panel>
-        <asp:Panel runat="server" ID="pnlRecordType" Visible="false" CssClass="field receipt-source-record">
-            <label>Record Type</label>
-            <strong><asp:Literal runat="server" ID="ltRecordType" /></strong>
-            <small><asp:Literal runat="server" ID="ltRecordSheet" /></small>
-        </asp:Panel>
+        <div class="receipt-ptn-row">
+            <asp:Panel runat="server" ID="pnlCustomerIdentity" CssClass="field receipt-ptn-top">
+                <label>PTN Number</label>
+                <asp:TextBox runat="server" ID="txtCustomerPtn" CssClass="input" MaxLength="30"
+                    AutoPostBack="true" OnTextChanged="txtCustomerPtn_TextChanged" />
+            </asp:Panel>
+            <asp:Panel runat="server" ID="pnlRecordType" Visible="false" CssClass="field receipt-source-record">
+                <label>Detected Record Type</label>
+                <strong><asp:Literal runat="server" ID="ltRecordType" /></strong>
+                <div class="receipt-source-details"><asp:Literal runat="server" ID="ltRecordSheet" Mode="PassThrough" /></div>
+            </asp:Panel>
+        </div>
         <div class="grid">
             <div class="field"><label>Market Name</label><asp:DropDownList runat="server" ID="ddlMarket" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlMarket_SelectedIndexChanged" /></div>
             <div class="field"><label>Receipt Type</label><asp:DropDownList runat="server" ID="ddlType" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlType_SelectedIndexChanged" /></div>
@@ -67,11 +69,20 @@
         <div class="card receipt-financial-summary" aria-live="polite">
             <h2>Rate Calculation &amp; Payment Summary</h2>
             <div class="receipt-financial-subsection">
-                <h3>Current Rate Calculation</h3>
-                <div class="receipt-amount-row">
-                    <div class="field receipt-base-field"><label>Base Amount</label><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" /></div>
-                    <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
-                </div>
+                <h3>Rate &amp; Tax Breakdown</h3>
+                <table id="rateBreakdownTable" class="receipt-rate-table" hidden="hidden">
+                    <thead>
+                        <tr><th scope="col">Particulars</th><th scope="col">Amount</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row"><asp:Label runat="server" AssociatedControlID="txtBaseAmount" Text="Base / Rent Amount (adjustable)" /></th>
+                            <td><div class="receipt-money-cell"><span aria-hidden="true">&#8377;</span><asp:TextBox runat="server" ID="txtBaseAmount" CssClass="input" inputmode="decimal" required="required" /></div></td>
+                        </tr>
+                        <asp:Literal runat="server" ID="ltBreakdown" Mode="PassThrough" />
+                    </tbody>
+                </table>
+                <p id="rateBreakdownEmpty" class="receipt-rate-empty">Rate details will appear after a market, PTN, and receipt type are selected.</p>
             </div>
             <div class="receipt-financial-subsection">
                 <h3>Previous Balance</h3>
@@ -80,6 +91,10 @@
                     <div><span>Previous Amount Paid</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousAmountPaid" Text="0.00" /></strong></div>
                     <div><span>Previous Outstanding Balance</span><strong>&#8377;<asp:Literal runat="server" ID="ltPreviousOutstanding" Text="0.00" /></strong></div>
                 </div>
+                <details class="receipt-payment-history">
+                    <summary>Previous Payment History</summary>
+                    <%= RenderPreviousPaymentHistory() %>
+                </details>
             </div>
             <div class="receipt-financial-subsection">
                 <h3>Final Payment Calculation</h3>
@@ -167,11 +182,18 @@
             var paymentStatusSummary = document.getElementById('paymentStatusSummary');
             var paymentProgress = document.querySelector('.receipt-payment-progress');
             var paymentProgressBar = document.getElementById('paymentProgressBar');
+            var rateBreakdownTable = document.getElementById('rateBreakdownTable');
+            var rateBreakdownEmpty = document.getElementById('rateBreakdownEmpty');
 
             function setAmount(name, value) {
-                var amountRow = document.querySelector('.receipt-amount-row');
-                var target = amountRow.querySelector('[data-breakdown-value="' + name + '"]');
+                var target = rateBreakdownTable &&
+                    rateBreakdownTable.querySelector('[data-breakdown-value="' + name + '"]');
                 if (target) target.textContent = value;
+            }
+
+            function setRateBreakdownVisible(visible) {
+                if (rateBreakdownTable) rateBreakdownTable.hidden = !visible;
+                if (rateBreakdownEmpty) rateBreakdownEmpty.hidden = visible;
             }
 
             function formatAmount(value) {
@@ -231,9 +253,10 @@
             }
 
             var amountInput = document.getElementById('<%= txtBaseAmount.ClientID %>');
-            var amountRow = document.querySelector('.receipt-amount-row');
-            var calculation = amountRow && amountRow.querySelector('[data-calculation-mode]');
-            if (!amountInput || !amountRow || !calculation) {
+            var calculation = rateBreakdownTable &&
+                rateBreakdownTable.querySelector('[data-calculation-mode]');
+            if (!amountInput || !calculation) {
+                setRateBreakdownVisible(false);
                 updatePaymentSummary();
                 return;
             }
@@ -249,14 +272,16 @@
             function updateBreakdown() {
                 var baseAmount = Number((amountInput.value || '').replace(/,/g, ''));
                 if (!isFinite(baseAmount) || baseAmount <= 0) {
-                    setAmount('cgst', '-');
-                    setAmount('sgst', '-');
-                    setAmount('fee', '-');
-                    setAmount('total', '-');
+                    setAmount('cgst', '');
+                    setAmount('sgst', '');
+                    setAmount('fee', '');
+                    setAmount('total', '');
+                    setRateBreakdownVisible(false);
                     updateFinancialSummary(0);
                     return;
                 }
 
+                setRateBreakdownVisible(true);
                 var fixed = calculation.getAttribute('data-calculation-mode') === 'fixed';
                 var cgst = fixed
                     ? Number(calculation.getAttribute('data-fixed-cgst'))
@@ -275,6 +300,9 @@
             }
 
             amountInput.addEventListener('input', updateBreakdown);
+            var initialBaseAmount = Number((amountInput.value || '').replace(/,/g, ''));
+            if (isFinite(initialBaseAmount) && initialBaseAmount > 0)
+                amountInput.value = formatAmount(initialBaseAmount);
             updateBreakdown();
         })();
     </script>
