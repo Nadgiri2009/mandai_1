@@ -50,6 +50,17 @@ namespace MandaiSystem
 
             DataRow row = receipt.Rows[0];
             bool tokenDownload = !string.IsNullOrWhiteSpace(token);
+            if (!tokenDownload && !Security.CanPrintReceiptType(Convert.ToString(row["TypeName"])))
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "ReceiptPdf",
+                    Convert.ToString(row["ReceiptId"]),
+                    "Unauthorized attempt to download a receipt PDF.", null, null, false,
+                    "Receipt print permission is required.");
+                Response.StatusCode = 404;
+                Response.SuppressContent = true;
+                Context.ApplicationInstance.CompleteRequest();
+                return;
+            }
             if (!Security.CanAccessReceiptType(Convert.ToString(row["TypeName"])) &&
                 (!tokenDownload || Security.CurrentUserId() != 0))
             {

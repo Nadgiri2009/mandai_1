@@ -9,6 +9,16 @@ namespace MandaiSystem
         protected void Page_Load(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!Security.CanViewReports())
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Reports", null,
+                    "Unauthorized attempt to view reports.", null, null, false,
+                    "Report.View is required.");
+                Response.StatusCode = 403;
+                Response.Redirect("~/Dashboard.aspx", false);
+                Context.ApplicationInstance.CompleteRequest();
+                return;
+            }
             if (!IsPostBack)
             {
                 txtTo.Text = DateTime.Today.ToString("yyyy-MM-dd");
@@ -17,6 +27,8 @@ namespace MandaiSystem
         }
         protected void btnRun_Click(object sender, EventArgs e)
         {
+            if (!Security.CanViewReports())
+                return;
             DateTime from, to;
             if (!DateTime.TryParse(txtFrom.Text, out from) || !DateTime.TryParse(txtTo.Text, out to))
             { lblMessage.Text = "Select valid dates."; return; }

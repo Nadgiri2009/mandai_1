@@ -32,8 +32,7 @@ namespace MandaiSystem
 
         static bool IsAdministrator()
         {
-            string role = Security.CurrentRole();
-            return role == "SuperAdmin" || role == "Admin";
+            return Security.CanViewAudit();
         }
 
         void LoadFilterOptions()
@@ -69,6 +68,8 @@ namespace MandaiSystem
 
         void LoadLogs()
         {
+            if (!Security.CanViewAudit())
+                return;
             string where = " WHERE 1=1";
             var parameters = new System.Collections.Generic.List<SqlParameter>();
 
@@ -133,6 +134,8 @@ namespace MandaiSystem
 
         protected void btnSearch_Click(object sender, EventArgs e)
         {
+            if (!Security.CanViewAudit())
+                return;
             gvLogs.PageIndex = 0;
             pnlDetails.Visible = false;
             try { LoadLogs(); }
@@ -145,6 +148,8 @@ namespace MandaiSystem
 
         protected void gvLogs_PageIndexChanging(object sender, GridViewPageEventArgs e)
         {
+            if (!Security.CanViewAudit())
+                return;
             gvLogs.PageIndex = e.NewPageIndex;
             LoadLogs();
         }
@@ -152,7 +157,7 @@ namespace MandaiSystem
         protected void gvLogs_RowCommand(object sender, GridViewCommandEventArgs e)
         {
             if (e.CommandName != "ViewAuditDetails") return;
-            if (!IsAdministrator())
+            if (!Security.CanViewAudit())
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "AuditLog", Convert.ToString(e.CommandArgument),
                     "Unauthorized attempt to view audit details.", null, null, false,

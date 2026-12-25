@@ -7,10 +7,24 @@ namespace MandaiSystem
 {
     public partial class Customers : System.Web.UI.Page
     {
-        protected void Page_Load(object sender, EventArgs e) { Security.RequireLogin(); }
+        protected void Page_Load(object sender, EventArgs e)
+        {
+            Security.RequireLogin();
+            if (!Security.CanManageMasterData())
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Customers", null,
+                    "Unauthorized attempt to search customer master data.", null, null, false,
+                    "MasterData.Manage is required.");
+                Response.StatusCode = 403;
+                Response.Redirect("~/Dashboard.aspx", false);
+                Context.ApplicationInstance.CompleteRequest();
+            }
+        }
         protected void btnSearch_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!Security.CanManageMasterData())
+                return;
             if (string.IsNullOrWhiteSpace(txtSearch.Text)) { lblMessage.Text = "Enter a search term."; return; }
             lblMessage.Text = "";
             var term = "%" + txtSearch.Text.Trim() + "%";

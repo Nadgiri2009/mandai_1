@@ -2,6 +2,7 @@ using System;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
+using System.Web.UI;
 
 namespace MandaiSystem
 {
@@ -9,43 +10,102 @@ namespace MandaiSystem
     {
         protected void Page_Load(object sender, EventArgs e)
         {
-            if (Security.CurrentRole() != "SuperAdmin" && Security.CurrentRole() != "Admin")
+            string requestedSection = IsPostBack
+                ? ddlSection.SelectedValue
+                : Request.QueryString["section"];
+            if (string.IsNullOrEmpty(requestedSection))
+                requestedSection = "employees";
+            if (!CanManageSection(requestedSection))
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "Masters", null,
                     "Unauthorized attempt to open master data management.",
-                    null, null, false, "Administrator role required.");
-                Response.Redirect("~/Dashboard.aspx");
-                return;
+                    null, null, false, "The matching master-data permission is required.");
+                if (IsPostBack)
+                {
+                    Response.StatusCode = 403;
+                    Response.Redirect("~/Dashboard.aspx", false);
+                    Context.ApplicationInstance.CompleteRequest();
+                    return;
+                }
+                requestedSection = FirstAllowedSection();
+                if (string.IsNullOrEmpty(requestedSection))
+                {
+                    Response.StatusCode = 403;
+                    Response.Redirect("~/Dashboard.aspx", false);
+                    Context.ApplicationInstance.CompleteRequest();
+                    return;
+                }
             }
             if (!IsPostBack)
             {
-                LoadMarkets();
-                LoadTypes();
-                LoadGst();
-                LoadEmployees();
-                LoadOtaGaleFee();
-                var section = Request.QueryString["section"];
-                if (!string.IsNullOrEmpty(section) &&
-                    (section == "markets" || section == "types" || section == "gst" ||
-                     section == "ota-gale-fee" || section == "employees"))
-                    ddlSection.SelectedValue = section;
-                else
-                    ddlSection.SelectedValue = "employees";
+                if (Security.HasPermission("Market.Manage"))
+                    LoadMarkets();
+                if (Security.CanManageRates())
+                {
+                    LoadTypes();
+                    LoadGst();
+                    LoadOtaGaleFee();
+                }
+                if (Security.CanManageUsers())
+                    LoadEmployees();
+                ddlSection.SelectedValue = requestedSection;
                 ShowPanel();
                 ShowOtaGaleFeeConfigurationMessage();
             }
         }
 
+        static bool CanManageSection(string section)
+        {
+            switch ((section ?? "").Trim().ToLowerInvariant())
+            {
+                case "markets": return Security.HasPermission("Market.Manage");
+                case "types":
+                case "gst":
+                case "ota-gale-fee": return Security.CanManageRates();
+                case "employees": return Security.CanManageUsers();
+                default: return false;
+            }
+        }
+
+        static string FirstAllowedSection()
+        {
+            if (CanManageSection("employees")) return "employees";
+            if (CanManageSection("markets")) return "markets";
+            if (CanManageSection("gst")) return "gst";
+            if (CanManageSection("types")) return "types";
+            if (CanManageSection("ota-gale-fee")) return "ota-gale-fee";
+            return "";
+        }
+
+        bool RequireSectionPermission(string section)
+        {
+            if (CanManageSection(section))
+                return true;
+            AuditLogger.Write(Context, "ACCESS_DENIED", "Masters", null,
+                "Unauthorized attempt to modify master data.",
+                null, null, false, "The matching master-data permission is required.");
+            Response.StatusCode = 403;
+            lblMessage.CssClass = "error";
+            lblMessage.Text = "You are not authorized to manage this section.";
+            return false;
+        }
+
         void ShowPanel()
         {
-            pnlMarkets.Visible = ddlSection.SelectedValue == "markets";
-            pnlTypes.Visible = ddlSection.SelectedValue == "types";
-            pnlGst.Visible = ddlSection.SelectedValue == "gst";
-            pnlOtaGaleFee.Visible = ddlSection.SelectedValue == "ota-gale-fee";
-            pnlEmployees.Visible = ddlSection.SelectedValue == "employees";
+            pnlMarkets.Visible = ddlSection.SelectedValue == "markets" && CanManageSection("markets");
+            pnlTypes.Visible = ddlSection.SelectedValue == "types" && CanManageSection("types");
+            pnlGst.Visible = ddlSection.SelectedValue == "gst" && CanManageSection("gst");
+            pnlOtaGaleFee.Visible = ddlSection.SelectedValue == "ota-gale-fee" && CanManageSection("ota-gale-fee");
+            pnlEmployees.Visible = ddlSection.SelectedValue == "employees" && CanManageSection("employees");
         }
+
         protected void ddlSection_SelectedIndexChanged(object sender, EventArgs e)
         {
+            if (!CanManageSection(ddlSection.SelectedValue))
+            {
+                RequireSectionPermission(ddlSection.SelectedValue);
+                return;
+            }
             if (ddlSection.SelectedValue == "ota-gale-fee")
                 LoadOtaGaleFee();
             ShowPanel();
@@ -88,12 +148,16 @@ namespace MandaiSystem
 
         protected void gvOtaGaleFeeHistory_PageIndexChanging(object sender, System.Web.UI.WebControls.GridViewPageEventArgs e)
         {
+            if (!RequireSectionPermission("ota-gale-fee"))
+                return;
             gvOtaGaleFeeHistory.PageIndex = e.NewPageIndex;
             LoadOtaGaleFeeHistory();
         }
 
         protected void btnSaveOtaGaleFee_Click(object sender, EventArgs e)
         {
+            if (!RequireSectionPermission("ota-gale-fee"))
+                return;
             decimal fee;
             if (!decimal.TryParse(txtOtaGaleFee.Text, NumberStyles.Number, CultureInfo.InvariantCulture, out fee) ||
                 fee < 0m || fee > 1000000m)
@@ -232,6 +296,8 @@ namespace MandaiSystem
         }
         protected void btnSaveMarket_Click(object sender, EventArgs e)
         {
+            if (!RequireSectionPermission("markets"))
+                return;
             if (string.IsNullOrWhiteSpace(txtMarketCode.Text) || string.IsNullOrWhiteSpace(txtMarketName.Text))
             { lblMessage.Text="Market code and name are required."; return; }
             bool isCreate = string.IsNullOrEmpty(hfMarketId.Value);
@@ -286,6 +352,8 @@ namespace MandaiSystem
         }
         protected void gvMarkets_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
+            if (!RequireSectionPermission("markets"))
+                return;
             if(e.CommandName!="EditMarket" && e.CommandName!="ToggleMarket" && e.CommandName!="DeleteMarket") return;
             int id=Convert.ToInt32(e.CommandArgument);
             if(e.CommandName=="EditMarket")
@@ -372,6 +440,8 @@ namespace MandaiSystem
         {gvTypes.PageIndex=e.NewPageIndex;LoadTypes();}
         protected void btnSaveType_Click(object sender,EventArgs e)
         {
+            if (!RequireSectionPermission("types"))
+                return;
             decimal baseAmount,cgst,sgst;
             decimal? fixedBase=decimal.TryParse(txtFixedBase.Text,out baseAmount)?(decimal?)baseAmount:null;
             decimal? fixedCgst=decimal.TryParse(txtFixedCgst.Text,out cgst)?(decimal?)cgst:null;
@@ -414,6 +484,8 @@ namespace MandaiSystem
         }
         protected void gvTypes_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
+            if (!RequireSectionPermission("types"))
+                return;
             if(e.CommandName!="EditType" && e.CommandName!="ToggleType") return;
             int id=Convert.ToInt32(e.CommandArgument);
             if(e.CommandName=="EditType")
@@ -467,6 +539,8 @@ namespace MandaiSystem
         {gvGst.PageIndex=e.NewPageIndex;LoadGst();}
         protected void btnSaveGst_Click(object sender,EventArgs e)
         {
+            if (!RequireSectionPermission("gst"))
+                return;
             decimal cgst,sgst,fee;DateTime effective;
             if(!decimal.TryParse(txtCgst.Text,out cgst)||!decimal.TryParse(txtSgst.Text,out sgst)||!decimal.TryParse(txtParvana.Text,out fee)||!DateTime.TryParse(txtEffective.Text,out effective))
             {lblMessage.Text="Enter valid GST values and effective date.";return;}
@@ -512,16 +586,267 @@ namespace MandaiSystem
             }
             sql+=" ORDER BY u.FullName";
             BindPagedGrid(gvEmployees,lblEmployeesPageInfo,Database.Table(sql,parameters.ToArray()));
-            ddlEmployeeRole.DataSource=Database.Table("SELECT RoleId,RoleName FROM Roles WHERE IsActive=1 ORDER BY RoleName");
+            string rolesSql = "SELECT RoleId,RoleName FROM Roles WHERE IsActive=1";
+            if (!IsCurrentSuperAdmin())
+                rolesSql += " AND RoleName<>'SuperAdmin'";
+            ddlEmployeeRole.DataSource=Database.Table(rolesSql + " ORDER BY RoleName");
             ddlEmployeeRole.DataTextField="RoleName";ddlEmployeeRole.DataValueField="RoleId";ddlEmployeeRole.DataBind();
+            var assignmentEmployee = FindEmployeeControl("ddlAssignmentEmployee") as System.Web.UI.WebControls.DropDownList;
+            assignmentEmployee.DataSource = Database.Table(
+                @"SELECT u.UserId, u.FullName + N' (' + r.RoleName + N')' AS DisplayName
+                  FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                  WHERE u.IsActive=1 AND r.IsActive=1 AND r.RoleName IN ('Employee','Market Officer')
+                  ORDER BY u.FullName");
+            assignmentEmployee.DataTextField = "DisplayName";
+            assignmentEmployee.DataValueField = "UserId";
+            assignmentEmployee.DataBind();
+            assignmentEmployee.Items.Insert(0, new System.Web.UI.WebControls.ListItem("Select user...", ""));
+
+            var assignmentMarket = FindEmployeeControl("ddlAssignmentMarket") as System.Web.UI.WebControls.DropDownList;
+            assignmentMarket.DataSource = Database.Table(
+                "SELECT MarketId,MarketName FROM dbo.Markets WHERE IsActive=1 ORDER BY MarketName");
+            assignmentMarket.DataTextField = "MarketName";
+            assignmentMarket.DataValueField = "MarketId";
+            assignmentMarket.DataBind();
+            assignmentMarket.Items.Insert(0, new System.Web.UI.WebControls.ListItem("Select market...", ""));
+            var assignedFrom = FindEmployeeControl("txtAssignmentFrom") as System.Web.UI.WebControls.TextBox;
+            if (string.IsNullOrEmpty(assignedFrom.Text))
+                assignedFrom.Text = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            LoadEmployeeAssignments();
         }
         protected void btnSearchEmployees_Click(object sender,EventArgs e){gvEmployees.PageIndex=0;LoadEmployees();}
         protected void gvEmployees_PageIndexChanging(object sender,System.Web.UI.WebControls.GridViewPageEventArgs e)
         {gvEmployees.PageIndex=e.NewPageIndex;LoadEmployees();}
+
+        protected void ddlAssignmentEmployee_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (!RequireSectionPermission("employees"))
+                return;
+            LoadEmployeeAssignments();
+        }
+
+        void LoadEmployeeAssignments()
+        {
+            var employee = FindEmployeeControl("ddlAssignmentEmployee") as System.Web.UI.WebControls.DropDownList;
+            var grid = FindEmployeeControl("gvAssignments") as System.Web.UI.WebControls.GridView;
+            int userId;
+            if (employee == null || grid == null || !int.TryParse(employee.SelectedValue, out userId))
+            {
+                if (grid != null)
+                {
+                    grid.DataSource = null;
+                    grid.DataBind();
+                }
+                return;
+            }
+            grid.DataSource = Database.Table(
+                @"SELECT a.Id,m.MarketName,a.AssignedFrom,a.AssignedTo,a.IsActive
+                  FROM dbo.EmployeeMarketAssignment a
+                  INNER JOIN dbo.Markets m ON m.MarketId=a.MarketId
+                  WHERE a.UserId=@UserId
+                  ORDER BY a.IsActive DESC,a.AssignedFrom DESC,a.Id DESC",
+                new SqlParameter("@UserId", userId));
+            grid.DataBind();
+        }
+
+        protected void btnAssignMarket_Click(object sender, EventArgs e)
+        {
+            if (!RequireSectionPermission("employees"))
+                return;
+            var employee = FindEmployeeControl("ddlAssignmentEmployee") as System.Web.UI.WebControls.DropDownList;
+            var market = FindEmployeeControl("ddlAssignmentMarket") as System.Web.UI.WebControls.DropDownList;
+            var fromInput = FindEmployeeControl("txtAssignmentFrom") as System.Web.UI.WebControls.TextBox;
+            var toInput = FindEmployeeControl("txtAssignmentTo") as System.Web.UI.WebControls.TextBox;
+            int userId, marketId;
+            DateTime assignedFrom, assignedTo = DateTime.MinValue;
+            if (employee == null || market == null || fromInput == null || toInput == null ||
+                !int.TryParse(employee.SelectedValue, out userId) ||
+                !int.TryParse(market.SelectedValue, out marketId) ||
+                !DateTime.TryParseExact(fromInput.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out assignedFrom) ||
+                (!string.IsNullOrWhiteSpace(toInput.Text) &&
+                 !DateTime.TryParseExact(toInput.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out assignedTo)))
+            {
+                lblMessage.CssClass="error";
+                lblMessage.Text="Select an employee, market, and valid assignment dates.";
+                return;
+            }
+            bool hasAssignedTo = !string.IsNullOrWhiteSpace(toInput.Text);
+            if (hasAssignedTo && assignedTo.Date < assignedFrom.Date)
+            {
+                lblMessage.CssClass="error";
+                lblMessage.Text="The assignment end date cannot be before its start date.";
+                return;
+            }
+            if (Convert.ToInt32(Database.Scalar(
+                @"SELECT COUNT(*)
+                  FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                  WHERE u.UserId=@UserId AND u.IsActive=1 AND r.IsActive=1
+                    AND r.RoleName IN ('Employee','Market Officer')",
+                new SqlParameter("@UserId", userId))) != 1 ||
+                Convert.ToInt32(Database.Scalar(
+                    "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@MarketId AND IsActive=1",
+                    new SqlParameter("@MarketId", marketId))) != 1)
+            {
+                lblMessage.CssClass="error";
+                lblMessage.Text="Only an active Employee or Market Officer can be assigned to an active market.";
+                return;
+            }
+
+            bool reloadAssignments = false;
+            using (var connection=Database.OpenConnection())
+            using (var transaction=connection.BeginTransaction())
+            {
+                bool committed = false;
+                try
+                {
+                    using (var overlap = new SqlCommand(
+                        @"SELECT COUNT(*)
+                          FROM dbo.EmployeeMarketAssignment WITH (UPDLOCK,HOLDLOCK)
+                          WHERE UserId=@UserId AND MarketId=@MarketId AND IsActive=1
+                            AND (@AssignedTo IS NULL OR AssignedFrom<=@AssignedTo)
+                            AND (AssignedTo IS NULL OR AssignedTo>=@AssignedFrom)",
+                        connection, transaction))
+                    {
+                        overlap.Parameters.Add("@UserId",SqlDbType.Int).Value=userId;
+                        overlap.Parameters.Add("@MarketId",SqlDbType.Int).Value=marketId;
+                        overlap.Parameters.Add("@AssignedFrom",SqlDbType.Date).Value=assignedFrom.Date;
+                        overlap.Parameters.Add("@AssignedTo",SqlDbType.Date).Value=
+                            hasAssignedTo ? (object)assignedTo.Date : DBNull.Value;
+                        if (Convert.ToInt32(overlap.ExecuteScalar()) > 0)
+                            throw new InvalidOperationException("An active assignment already overlaps these dates.");
+                    }
+
+                    int assignmentId;
+                    using (var insert=new SqlCommand(
+                        @"INSERT INTO dbo.EmployeeMarketAssignment
+                            (UserId,MarketId,AssignedFrom,AssignedTo,IsActive,IsPrimary)
+                          VALUES(@UserId,@MarketId,@AssignedFrom,@AssignedTo,1,0);
+                          SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                        connection,transaction))
+                    {
+                        insert.Parameters.Add("@UserId",SqlDbType.Int).Value=userId;
+                        insert.Parameters.Add("@MarketId",SqlDbType.Int).Value=marketId;
+                        insert.Parameters.Add("@AssignedFrom",SqlDbType.Date).Value=assignedFrom.Date;
+                        insert.Parameters.Add("@AssignedTo",SqlDbType.Date).Value=
+                            hasAssignedTo ? (object)assignedTo.Date : DBNull.Value;
+                        assignmentId=Convert.ToInt32(insert.ExecuteScalar());
+                    }
+                    var values = new System.Collections.Generic.Dictionary<string,object>
+                    {
+                        {"UserId",userId},{"MarketId",marketId},
+                        {"AssignedFrom",assignedFrom.Date},
+                        {"AssignedTo",hasAssignedTo ? (object)assignedTo.Date : null},
+                        {"IsActive",true}
+                    };
+                    AuditLogger.Write(connection,transaction,Context,"CREATE","EmployeeMarketAssignment",
+                        assignmentId.ToString(CultureInfo.InvariantCulture),
+                        "Employee or Market Officer assigned to a market.",null,values,true,null);
+                    transaction.Commit();
+                    committed = true;
+                    reloadAssignments = true;
+                    lblMessage.CssClass="success";
+                    lblMessage.Text="Market assignment saved.";
+                }
+                catch (Exception ex)
+                {
+                    if (!committed)
+                        transaction.Rollback();
+                    AuditLogger.Write(Context,"CREATE_FAILED","EmployeeMarketAssignment",null,
+                        "Market assignment could not be created.",null,null,false,
+                        "Assignment transaction did not complete.");
+                    lblMessage.CssClass="error";
+                    lblMessage.Text="Could not assign the market: "+ex.Message;
+                }
+            }
+            if (reloadAssignments)
+                LoadEmployeeAssignments();
+        }
+
+        protected void gvAssignments_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
+        {
+            if (!RequireSectionPermission("employees") || e.CommandName!="RevokeAssignment")
+                return;
+            int assignmentId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument),out assignmentId))
+                return;
+            bool reloadAssignments = false;
+            using (var connection=Database.OpenConnection())
+            using (var transaction=connection.BeginTransaction())
+            {
+                bool committed = false;
+                try
+                {
+                    var before=ReadAuditValues(connection,transaction,
+                        @"SELECT UserId,MarketId,AssignedFrom,AssignedTo,IsActive
+                          FROM dbo.EmployeeMarketAssignment WHERE Id=@Id",assignmentId);
+                    using (var update=new SqlCommand(
+                        @"UPDATE dbo.EmployeeMarketAssignment
+                          SET IsActive=0,UpdatedAt=SYSUTCDATETIME()
+                          WHERE Id=@Id AND IsActive=1",
+                        connection,transaction))
+                    {
+                        update.Parameters.Add("@Id",SqlDbType.Int).Value=assignmentId;
+                        if(update.ExecuteNonQuery()!=1)
+                            throw new InvalidOperationException("The assignment is no longer active.");
+                    }
+                    var after=ReadAuditValues(connection,transaction,
+                        @"SELECT UserId,MarketId,AssignedFrom,AssignedTo,IsActive
+                          FROM dbo.EmployeeMarketAssignment WHERE Id=@Id",assignmentId);
+                    AuditLogger.Write(connection,transaction,Context,"REVOKE","EmployeeMarketAssignment",
+                        assignmentId.ToString(CultureInfo.InvariantCulture),
+                        "Market assignment revoked.",before,after,true,null);
+                    transaction.Commit();
+                    committed = true;
+                    reloadAssignments = true;
+                    lblMessage.CssClass="success";
+                    lblMessage.Text="Market assignment revoked. The user's scope is updated on their next request.";
+                }
+                catch (Exception ex)
+                {
+                    if (!committed)
+                        transaction.Rollback();
+                    lblMessage.CssClass="error";
+                    lblMessage.Text="Could not revoke the market assignment: "+ex.Message;
+                }
+            }
+            if (reloadAssignments)
+                LoadEmployeeAssignments();
+        }
+
+        Control FindEmployeeControl(string id)
+        {
+            return pnlEmployees.FindControl(id);
+        }
         protected void btnSaveEmployee_Click(object sender,EventArgs e)
         {
+            if (!RequireSectionPermission("employees"))
+                return;
             var digits=txtEmployeeMobile.Text.Trim();
             if(digits.Length!=10||string.IsNullOrWhiteSpace(txtEmployeeName.Text)){lblMessage.Text="Enter a 10-digit Mobile Number and full name.";return;}
+            int selectedRoleId;
+            if (!int.TryParse(ddlEmployeeRole.SelectedValue, out selectedRoleId))
+            { lblMessage.CssClass="error";lblMessage.Text="Select an active role.";return; }
+            string selectedRoleName = Convert.ToString(Database.Scalar(
+                "SELECT RoleName FROM dbo.Roles WHERE RoleId=@RoleId AND IsActive=1",
+                new SqlParameter("@RoleId", selectedRoleId)));
+            if (string.IsNullOrEmpty(selectedRoleName))
+            { lblMessage.CssClass="error";lblMessage.Text="Select an active role.";return; }
+            bool isSuperAdmin = IsCurrentSuperAdmin();
+            if (string.Equals(selectedRoleName,"SuperAdmin",StringComparison.OrdinalIgnoreCase) && !isSuperAdmin)
+            { lblMessage.CssClass="error";lblMessage.Text="Only a SuperAdmin can assign the SuperAdmin role.";return; }
+            int editedUserId;
+            if (!string.IsNullOrEmpty(hfEmployeeId.Value) &&
+                int.TryParse(hfEmployeeId.Value, out editedUserId))
+            {
+                string currentRoleName = Convert.ToString(Database.Scalar(
+                    @"SELECT r.RoleName FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                      WHERE u.UserId=@UserId",
+                    new SqlParameter("@UserId", editedUserId)));
+                if (string.Equals(currentRoleName,"SuperAdmin",StringComparison.OrdinalIgnoreCase) && !isSuperAdmin)
+                { lblMessage.CssClass="error";lblMessage.Text="Only a SuperAdmin can change a SuperAdmin account.";return; }
+            }
             if(string.IsNullOrEmpty(hfEmployeeId.Value))
             {
                 using (var connection = Database.OpenConnection())
@@ -570,6 +895,16 @@ namespace MandaiSystem
                         @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
                           FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
                           WHERE u.UserId=@Id",userId);
+                    if (isSuperAdmin &&
+                        string.Equals(Convert.ToString(before["RoleName"]),"SuperAdmin",StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(selectedRoleName,"SuperAdmin",StringComparison.OrdinalIgnoreCase) &&
+                        CountActiveSuperAdmins(connection,transaction) <= 1)
+                    {
+                        transaction.Rollback();
+                        lblMessage.CssClass="error";
+                        lblMessage.Text="The last active SuperAdmin account cannot be demoted.";
+                        return;
+                    }
                     using(var update=new SqlCommand(
                         "UPDATE Users SET MobileNumber=@Mobile,RoleId=@RoleId,FullName=@Name,Email=@Email,UpdatedAt=SYSUTCDATETIME() WHERE UserId=@Id",
                         connection,transaction))
@@ -595,11 +930,22 @@ namespace MandaiSystem
         }
         protected void gvEmployees_RowCommand(object sender,System.Web.UI.WebControls.GridViewCommandEventArgs e)
         {
+            if (!RequireSectionPermission("employees"))
+                return;
             if(e.CommandName!="EditEmployee" && e.CommandName!="ToggleEmployee") return;
             int id=Convert.ToInt32(e.CommandArgument);
             if(e.CommandName=="EditEmployee")
             {
                 var r=Database.Table("SELECT * FROM Users WHERE UserId=@Id",new SqlParameter("@Id",id)).Rows[0];
+                string roleName = Convert.ToString(Database.Scalar(
+                    "SELECT RoleName FROM Roles WHERE RoleId=@RoleId",
+                    new SqlParameter("@RoleId", r["RoleId"])));
+                if (string.Equals(roleName,"SuperAdmin",StringComparison.OrdinalIgnoreCase) && !IsCurrentSuperAdmin())
+                {
+                    lblMessage.CssClass="error";
+                    lblMessage.Text="Only a SuperAdmin can edit a SuperAdmin account.";
+                    return;
+                }
                 hfEmployeeId.Value=id.ToString();txtEmployeeMobile.Text=Convert.ToString(r["MobileNumber"]);txtEmployeeName.Text=Convert.ToString(r["FullName"]);txtEmployeeEmail.Text=Convert.ToString(r["Email"]);ddlEmployeeRole.SelectedValue=Convert.ToString(r["RoleId"]);
             }
             if(e.CommandName=="ToggleEmployee")
@@ -616,12 +962,20 @@ namespace MandaiSystem
                     var before=ReadAuditValues(connection,transaction,
                         @"SELECT u.EmployeeSerialNo,u.FullName,u.MobileNumber,u.Email,r.RoleName,u.IsActive
                           FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId WHERE u.UserId=@Id",id);
-                    if(Security.CurrentRole()!="SuperAdmin" &&
+                    if(!IsCurrentSuperAdmin() &&
                        string.Equals(Convert.ToString(before["RoleName"]),"SuperAdmin",StringComparison.OrdinalIgnoreCase))
                     {
                         transaction.Rollback();
                         lblMessage.CssClass="error";
                         lblMessage.Text="Only a SuperAdmin can change another SuperAdmin account.";
+                        return;
+                    }
+                    if (string.Equals(Convert.ToString(before["RoleName"]),"SuperAdmin",StringComparison.OrdinalIgnoreCase) &&
+                        Convert.ToBoolean(before["IsActive"]) && CountActiveSuperAdmins(connection,transaction) <= 1)
+                    {
+                        transaction.Rollback();
+                        lblMessage.CssClass="error";
+                        lblMessage.Text="The last active SuperAdmin account cannot be deactivated.";
                         return;
                     }
                     using(var update=new SqlCommand(
@@ -640,6 +994,23 @@ namespace MandaiSystem
                 }
                 LoadEmployees();
             }
+        }
+
+        static bool IsCurrentSuperAdmin()
+        {
+            return Security.CurrentRole() == "SuperAdmin" &&
+                Security.HasPermission("User.Manage");
+        }
+
+        static int CountActiveSuperAdmins(SqlConnection connection, SqlTransaction transaction)
+        {
+            using (var command = new SqlCommand(
+                @"SELECT COUNT(*)
+                  FROM dbo.Users u WITH (TABLOCKX,HOLDLOCK)
+                  INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                  WHERE u.IsActive=1 AND r.RoleName='SuperAdmin' AND r.IsActive=1",
+                connection, transaction))
+                return Convert.ToInt32(command.ExecuteScalar());
         }
 
         static void BindPagedGrid(System.Web.UI.WebControls.GridView grid,

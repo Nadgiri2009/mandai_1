@@ -183,5 +183,32 @@
             <PagerSettings Mode="NextPrevious" PreviousPageText="Previous" NextPageText="Next" />
             <EmptyDataTemplate>No employees match this search.</EmptyDataTemplate>
         </asp:GridView>
+        <section class="fee-history">
+            <h3>Employee and Market Officer Assignments</h3>
+            <p class="muted">Receipt access is limited to the markets assigned here. Revoke an assignment to remove it without deleting its history.</p>
+            <div class="grid">
+                <div class="field"><label>Employee / Market Officer</label><asp:DropDownList runat="server" ID="ddlAssignmentEmployee" CssClass="select" AutoPostBack="true" OnSelectedIndexChanged="ddlAssignmentEmployee_SelectedIndexChanged" /></div>
+                <div class="field"><label>Market</label><asp:DropDownList runat="server" ID="ddlAssignmentMarket" CssClass="select" /></div>
+                <div class="field"><label>Assigned From</label><asp:TextBox runat="server" ID="txtAssignmentFrom" CssClass="input" TextMode="Date" /></div>
+                <div class="field"><label>Assigned To (optional)</label><asp:TextBox runat="server" ID="txtAssignmentTo" CssClass="input" TextMode="Date" /></div>
+            </div>
+            <asp:Button runat="server" ID="btnAssignMarket" CssClass="button" Text="Assign Market" OnClick="btnAssignMarket_Click" />
+            <div class="table-wrap">
+                <asp:GridView runat="server" ID="gvAssignments" AutoGenerateColumns="false" OnRowCommand="gvAssignments_RowCommand">
+                    <Columns>
+                        <asp:BoundField DataField="MarketName" HeaderText="Market" />
+                        <asp:BoundField DataField="AssignedFrom" HeaderText="From" DataFormatString="{0:dd-MM-yyyy}" />
+                        <asp:BoundField DataField="AssignedTo" HeaderText="To" DataFormatString="{0:dd-MM-yyyy}" />
+                        <asp:CheckBoxField DataField="IsActive" HeaderText="Active" />
+                        <asp:TemplateField HeaderText="Actions"><ItemTemplate>
+                            <asp:LinkButton runat="server" CommandName="RevokeAssignment" CommandArgument='<%# Eval("Id") %>'
+                                Text="Revoke" Visible='<%# Convert.ToBoolean(Eval("IsActive")) %>'
+                                OnClientClick="return confirm('Revoke this market assignment?');" />
+                        </ItemTemplate></asp:TemplateField>
+                    </Columns>
+                    <EmptyDataTemplate>No market assignments are recorded for this user.</EmptyDataTemplate>
+                </asp:GridView>
+            </div>
+        </section>
     </asp:Panel>
 </asp:Content>

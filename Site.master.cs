@@ -13,12 +13,28 @@ namespace MandaiSystem
             Security.RequireLogin();
             ltUserName.Text = Security.CurrentName();
             ltRole.Text = Security.CurrentRole();
-            var role = Security.CurrentRole();
-            MasterNav.Visible = role == "SuperAdmin" || role == "Admin";
-            AuditNav.Visible = role == "SuperAdmin" || role == "Admin";
+            MasterNav.Visible = Security.CanManageUsers() || Security.CanManageRates() ||
+                Security.CanManageMasterData() || Security.CanManageReceiptFields() ||
+                Security.CanManagePermissions() || Security.HasPermission("Market.Manage");
+            AuditNav.Visible = Security.CanViewAudit();
+            var rolePermissionsNav = FindControl("RolePermissionsNav") as HyperLink;
+            if (rolePermissionsNav != null)
+                rolePermissionsNav.Visible = Security.CanManagePermissions();
+            var receiptFieldConfigurationNav = FindControl("ReceiptFieldConfigurationNav") as HyperLink;
+            if (receiptFieldConfigurationNav != null)
+                receiptFieldConfigurationNav.Visible = Security.CanManageReceiptFields();
             var receiptNav = FindControl("ReceiptNav") as HyperLink;
             if (receiptNav != null)
                 receiptNav.Visible = Security.CanCreateReceipt();
+            var receiptsNav = FindControl("ReceiptsNav") as HyperLink;
+            if (receiptsNav != null)
+                receiptsNav.Visible = Security.CanViewReceipts();
+            var customersNav = FindControl("CustomersNav") as HyperLink;
+            if (customersNav != null)
+                customersNav.Visible = Security.CanManageMasterData();
+            var reportsNav = FindControl("ReportsNav") as HyperLink;
+            if (reportsNav != null)
+                reportsNav.Visible = Security.CanViewReports();
         }
 
         protected void lnkLogout_Click(object sender, EventArgs e)

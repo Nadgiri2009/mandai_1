@@ -198,17 +198,17 @@ namespace MandaiSystem
                     "Evening 4:00 PM to 10:00 PM. Apart from these hours, all handcarts must be kept at their " +
                     "respective residences in accordance with Section 386(2).</p>");
             ltDetails.Text = details.ToString();
-            btnVoid.Visible = Security.CurrentRole() == "SuperAdmin" && Convert.ToString(r["Status"]) != "Void";
+            btnVoid.Visible = Security.CanCancelReceipts() && Convert.ToString(r["Status"]) != "Void";
         }
 
         protected void btnVoid_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
-            if (Security.CurrentRole() != "SuperAdmin" || !Security.CanAccessReceipt(ReceiptId))
+            if (!Security.CanCancelReceipts() || !Security.CanAccessReceipt(ReceiptId))
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "Receipt", ReceiptId.ToString(),
                     "Unauthorized attempt to void a receipt.", null, null, false,
-                    "SuperAdmin role and receipt type access required.");
+                    "Receipt.Cancel permission and receipt access are required.");
                 return;
             }
             using (var connection = Database.OpenConnection())

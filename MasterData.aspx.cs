@@ -61,12 +61,13 @@ namespace MandaiSystem
         protected void Page_Load(object sender, EventArgs e)
         {
             ((Panel)pnlCustomers.FindControl("pnlGaleSensitiveDetails")).Visible =
-                Security.CurrentRole() == "SuperAdmin";
-            if (Security.CurrentRole() != "SuperAdmin" && Security.CurrentRole() != "Admin")
+                Security.CanViewSensitivePropertyDetails();
+            if (!Security.CanManageMasterData())
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "MasterData", null,
                     "Unauthorized attempt to open master-data management.",
-                    null, null, false, "Administrator role required.");
+                    null, null, false, "MasterData.Manage is required.");
+                Response.StatusCode = 403;
                 Response.Redirect("~/Dashboard.aspx");
                 return;
             }
@@ -225,7 +226,8 @@ namespace MandaiSystem
                 gstStatus == "No" ? (bool?)false : null;
             string gstin = ((TextBox)pnlCustomers.FindControl("txtGaleGSTIN")).Text.Trim().ToUpperInvariant();
             string ownerMobile = ((TextBox)pnlCustomers.FindControl("txtOwnerMobileNumber")).Text.Trim();
-            bool canManageSensitiveFields = Security.CurrentRole() == "SuperAdmin";
+            bool canManageSensitiveFields = Security.CanManageSensitivePropertyDetails();
+            bool canViewSensitiveFields = Security.CanViewSensitivePropertyDetails();
             string accountNumber = canManageSensitiveFields
                 ? ((TextBox)pnlCustomers.FindControl("txtGaleBankAccount")).Text.Trim() : "";
             string ifsc = canManageSensitiveFields
@@ -404,12 +406,12 @@ namespace MandaiSystem
 
         bool IsMasterDataAdministrator()
         {
-            bool permitted = Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin";
+            bool permitted = Security.CanManageMasterData();
             if (!permitted)
             {
                 AuditLogger.Write(Context, "ACCESS_DENIED", "GaleProperty", null,
                     "Unauthorized attempt to manage Gale property information.",
-                    null, null, false, "Administrator role required.");
+                    null, null, false, "MasterData.Manage is required.");
                 Response.StatusCode = 403;
                 return false;
             }
@@ -478,7 +480,7 @@ namespace MandaiSystem
                 row["GSTRegistered"] == DBNull.Value ? "" :
                 Convert.ToBoolean(row["GSTRegistered"]) ? "Yes" : "No";
             ((TextBox)pnlCustomers.FindControl("txtGaleGSTIN")).Text = Convert.ToString(row["GSTIN"]);
-            bool canViewSensitiveFields = Security.CurrentRole() == "SuperAdmin";
+            bool canViewSensitiveFields = Security.CanViewSensitivePropertyDetails();
             ((TextBox)pnlCustomers.FindControl("txtGaleBankAccount")).Text = canViewSensitiveFields
                 ? Convert.ToString(row["BankAccountNumber"]) : "";
             ((TextBox)pnlCustomers.FindControl("txtGaleAccountHolder")).Text = canViewSensitiveFields

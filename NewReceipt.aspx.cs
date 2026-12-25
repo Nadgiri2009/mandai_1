@@ -6,6 +6,7 @@ using System.Data.SqlClient;
 using System.Globalization;
 using System.Text;
 using System.Web.UI;
+using System.Web.UI.WebControls;
 using System.Web.Script.Serialization;
 
 namespace MandaiSystem
@@ -96,6 +97,13 @@ namespace MandaiSystem
             txtBaseAmount.ReadOnly = false;
         }
 
+        protected override void OnPreRender(EventArgs e)
+        {
+            if (Security.CanCreateReceipt())
+                ApplyReceiptFieldConfiguration();
+            base.OnPreRender(e);
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
             Security.RequireLogin();
@@ -123,6 +131,215 @@ namespace MandaiSystem
                 LoadPeth();
                 LoadZones();
             }
+        }
+
+        bool RequireReceiptCreationPermission()
+        {
+            if (Security.CanCreateReceipt())
+                return true;
+            AuditLogger.Write(Context, "ACCESS_DENIED", "NewReceipt", null,
+                "Unauthorized receipt workflow action.", null, null, false,
+                "Receipt.Create is required.");
+            Response.StatusCode = 403;
+            lblMessage.CssClass = "error";
+            lblMessage.Text = "You are not authorized to create receipts.";
+            return false;
+        }
+
+        void ApplyReceiptFieldConfiguration()
+        {
+            DataTable fields = Database.Table(
+                @"SELECT FieldKey,FieldLabel,FieldType,IsVisible,IsRequired,DisplayOrder,
+                         ConditionFieldKey,ConditionValue,IsSystemRequired
+                  FROM dbo.ReceiptFieldConfiguration
+                  ORDER BY DisplayOrder,FieldKey");
+            foreach (DataRow field in fields.Rows)
+            {
+                string key = Convert.ToString(field["FieldKey"]);
+                string controlId;
+                string labelId;
+                string panelId;
+                GetReceiptFieldControls(key, out panelId, out labelId, out controlId);
+
+                var panel = string.IsNullOrEmpty(panelId)
+                    ? null
+                    : FindReceiptControl(panelId) as Panel;
+                var label = string.IsNullOrEmpty(labelId)
+                    ? null
+                    : FindReceiptControl(labelId) as Label;
+                var control = string.IsNullOrEmpty(controlId)
+                    ? null
+                    : FindReceiptControl(controlId) as WebControl;
+
+                bool required = Convert.ToBoolean(field["IsRequired"]);
+                bool visible = Convert.ToBoolean(field["IsVisible"]) &&
+                    ReceiptFieldConditionMatches(field);
+                if (panel != null)
+                {
+                    panel.Visible = panel.Visible && visible;
+                    panel.Attributes["style"] = "order:" +
+                        Convert.ToInt32(field["DisplayOrder"]).ToString(CultureInfo.InvariantCulture) + ";";
+                }
+                if (label != null)
+                    label.Text = Convert.ToString(field["FieldLabel"]) + (required ? " *" : "");
+                if (control != null)
+                {
+                    control.Attributes.Remove("required");
+                    if (required)
+                        control.Attributes["required"] = "required";
+                    control.Attributes["aria-required"] = required ? "true" : "false";
+                    var textBox = control as TextBox;
+                    if (textBox != null)
+                        ApplyConfiguredTextMode(textBox, Convert.ToString(field["FieldType"]));
+                }
+            }
+        }
+
+        void GetReceiptFieldControls(string fieldKey, out string panelId, out string labelId, out string controlId)
+        {
+            panelId = null;
+            labelId = null;
+            controlId = null;
+            switch (fieldKey)
+            {
+                case "PTNNumber":
+                    panelId = "pnlCustomerIdentity"; labelId = "lblPtnField"; controlId = "txtCustomerPtn"; break;
+                case "Market":
+                    panelId = "pnlMarketField"; labelId = "lblMarketField"; controlId = "ddlMarket"; break;
+                case "ReceiptType":
+                    panelId = "pnlTypeField"; labelId = "lblTypeField"; controlId = "ddlType"; break;
+                case "Peth":
+                    panelId = "pnlPethField"; labelId = "lblPethField"; controlId = "ddlPeth"; break;
+                case "Zone":
+                    panelId = "pnlZoneField"; labelId = "lblZoneField"; controlId = "ddlZone"; break;
+                case "SourceNumber":
+                    panelId = "pnlProperty"; labelId = "lblPropertyLabel"; controlId = "txtProperty"; break;
+                case "CustomerName":
+                    panelId = "pnlCustomerField"; labelId = "lblCustomerField"; controlId = "txtCustomer"; break;
+                case "CustomerMobile":
+                    panelId = "pnlMobileField"; labelId = "lblMobileField"; controlId = "txtMobile"; break;
+                case "BusinessType":
+                    panelId = "pnlCustomerBusinessType"; labelId = "lblBusinessTypeField"; controlId = "txtCustomerBusinessType"; break;
+                case "PropertyAddress":
+                    panelId = "pnlAddressField"; labelId = "lblAddressField"; controlId = "txtAddress"; break;
+                case "BaseAmount":
+                    labelId = "lblBaseAmount"; controlId = "txtBaseAmount"; break;
+                case "PaymentMode":
+                    panelId = "pnlPaymentModeField"; labelId = "lblPaymentModeField"; controlId = "ddlPaymentMode"; break;
+            }
+        }
+
+        Control FindReceiptControl(string id)
+        {
+            Control control = pnlForm.FindControl(id);
+            return control ?? FindControl(id);
+        }
+
+        bool ReceiptFieldConditionMatches(DataRow field)
+        {
+            string conditionField = Convert.ToString(field["ConditionFieldKey"]);
+            string conditionValue = Convert.ToString(field["ConditionValue"]);
+            if (string.IsNullOrWhiteSpace(conditionField) || string.IsNullOrWhiteSpace(conditionValue))
+                return true;
+            if (!string.Equals(conditionField, "ReceiptType", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            string selectedType = ddlType.SelectedItem == null ? "" : ddlType.SelectedItem.Text.Trim();
+            foreach (string condition in conditionValue.Split('|'))
+            {
+                string expected = condition.Trim();
+                if (expected.Equals("FERI", StringComparison.OrdinalIgnoreCase) &&
+                    Security.IsPheriParvanaType(selectedType))
+                    return true;
+                if (expected.Equals(selectedType, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        static void ApplyConfiguredTextMode(TextBox textBox, string fieldType)
+        {
+            switch ((fieldType ?? "").Trim())
+            {
+                case "Phone":
+                    textBox.TextMode = TextBoxMode.Phone;
+                    break;
+                case "Money":
+                    textBox.TextMode = TextBoxMode.Number;
+                    textBox.Attributes["step"] = "0.01";
+                    break;
+                case "Date":
+                    textBox.TextMode = TextBoxMode.Date;
+                    break;
+                case "Multiline":
+                    textBox.TextMode = TextBoxMode.MultiLine;
+                    break;
+                default:
+                    textBox.TextMode = TextBoxMode.SingleLine;
+                    break;
+            }
+        }
+
+        void SetPropertyFieldLabel(string text)
+        {
+            var label = FindReceiptControl("lblPropertyLabel") as Label;
+            if (label != null)
+                label.Text = text;
+        }
+
+        string GetPropertyFieldLabel()
+        {
+            var label = FindReceiptControl("lblPropertyLabel") as Label;
+            return label == null ? "Property / Source Number" : label.Text;
+        }
+
+        bool ValidateConfiguredRequiredFields()
+        {
+            DataTable requiredFields = Database.Table(
+                @"SELECT FieldKey,FieldLabel,ConditionFieldKey,ConditionValue
+                  FROM dbo.ReceiptFieldConfiguration
+                  WHERE IsVisible=1 AND IsRequired=1
+                  ORDER BY DisplayOrder,FieldKey");
+            foreach (DataRow field in requiredFields.Rows)
+            {
+                string key = Convert.ToString(field["FieldKey"]);
+                if (key == "PTNNumber" &&
+                    !string.Equals(ddlType.SelectedItem == null ? "" : ddlType.SelectedItem.Text,
+                        "Ota", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ddlType.SelectedItem == null ? "" : ddlType.SelectedItem.Text,
+                        "Gale", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!ReceiptFieldConditionMatches(field))
+                    continue;
+
+                string value;
+                switch (key)
+                {
+                    case "PTNNumber": value = txtCustomerPtn.Text; break;
+                    case "Market": value = ddlMarket.SelectedValue; break;
+                    case "ReceiptType": value = ddlType.SelectedValue; break;
+                    case "Peth": value = ddlPeth.SelectedValue; break;
+                    case "Zone": value = ddlZone.SelectedValue; break;
+                    case "SourceNumber": value = txtProperty.Text; break;
+                    case "CustomerName": value = txtCustomer.Text; break;
+                    case "CustomerMobile": value = txtMobile.Text; break;
+                    case "BusinessType":
+                        value = pnlFeri.Visible ? txtBusinessType.Text : txtCustomerBusinessType.Text;
+                        break;
+                    case "PropertyAddress": value = txtAddress.Text; break;
+                    case "BaseAmount": value = txtBaseAmount.Text; break;
+                    case "PaymentMode": value = ddlPaymentMode.SelectedValue; break;
+                    default: continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    lblMessage.CssClass = "error";
+                    lblMessage.Text = "Enter " + Convert.ToString(field["FieldLabel"]) + ".";
+                    return false;
+                }
+            }
+            return true;
         }
 
         protected void txtDateFrom_TextChanged(object sender, EventArgs e)
@@ -214,6 +431,8 @@ namespace MandaiSystem
 
         protected void ddlMarket_SelectedIndexChanged(object sender, EventArgs e)
         {
+            if (!RequireReceiptCreationPermission())
+                return;
             hfPropertyId.Value = "";
             SuggestAmount();
             if (!pnlFeri.Visible && !string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
@@ -223,12 +442,14 @@ namespace MandaiSystem
         }
         protected void ddlType_SelectedIndexChanged(object sender, EventArgs e)
         {
+            if (!RequireReceiptCreationPermission())
+                return;
             pnlFeri.Visible = false;
             pnlProperty.Visible = true;
             pnlCustomerIdentity.Visible = true;
             pnlGaleNumber.Visible = true;
             pnlCustomerBusinessType.Visible = true;
-            ltPropertyLabel.Text = "OTA/Gale No.";
+            SetPropertyFieldLabel("OTA/Gale No.");
             if (string.IsNullOrEmpty(ddlType.SelectedValue)) { SuggestAmount(); return; }
             var typeName = Convert.ToString(Database.Scalar(
                 "SELECT TypeName FROM ReceiptTypes WHERE ReceiptTypeId=@Id AND IsActive=1",
@@ -246,14 +467,14 @@ namespace MandaiSystem
             pnlFeri.Visible = Security.IsPheriParvanaType(key);
             pnlProperty.Visible = !pnlFeri.Visible;
             if (key == "hawker")
-                ltPropertyLabel.Text = "Hawker/Property No.";
+                SetPropertyFieldLabel("Hawker/Property No.");
             if (key == "ota")
             {
-                ltPropertyLabel.Text = "OTA No.";
+                SetPropertyFieldLabel("OTA No.");
             }
             if (key == "gale")
             {
-                ltPropertyLabel.Text = "GALE No. (enter the existing source value)";
+                SetPropertyFieldLabel("GALE No. (enter the existing source value)");
             }
             if (pnlFeri.Visible)
             {
@@ -283,6 +504,14 @@ namespace MandaiSystem
             string key = typeName.Trim().ToLowerInvariant();
             txtBaseAmount.ReadOnly = key == "hawker" || Security.IsPheriParvanaType(key);
             if (!Security.CanAccessReceiptType(typeName))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create this receipt type.";
+                return;
+            }
+            string createPermission = Security.IsPheriParvanaType(typeName)
+                ? "PheriParvana.Create" : "Receipt.Create";
+            if (!Security.HasPermission(createPermission))
             {
                 lblMessage.CssClass = "error";
                 lblMessage.Text = "You are not authorized to create this receipt type.";
@@ -620,6 +849,8 @@ namespace MandaiSystem
         protected void txtCustomerPtn_TextChanged(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!RequireReceiptCreationPermission())
+                return;
             LookupCustomerByPtn();
         }
 
@@ -727,9 +958,9 @@ namespace MandaiSystem
             pnlCustomerIdentity.Visible = true;
             pnlGaleNumber.Visible = true;
             pnlCustomerBusinessType.Visible = true;
-            ltPropertyLabel.Text = string.Equals(recordType, "Ota", StringComparison.OrdinalIgnoreCase)
+            SetPropertyFieldLabel(string.Equals(recordType, "Ota", StringComparison.OrdinalIgnoreCase)
                 ? "OTA No."
-                : "GALE No.";
+                : "GALE No.");
             if (!string.IsNullOrWhiteSpace(recordType))
             {
                 pnlRecordType.Visible = true;
@@ -946,7 +1177,7 @@ namespace MandaiSystem
                         ? "&#8377;" + FormatIndianAmount(property.RentAmount.Value)
                         : null,
                     null, true);
-                if (propertyId.HasValue && Security.CurrentRole() == "SuperAdmin")
+                if (propertyId.HasValue && Security.CanViewSensitivePropertyDetails())
                     AppendGaleOwnerRestrictedInformation(html, propertyId.Value);
                 html.Append("</dl></section>");
             }
@@ -1736,6 +1967,8 @@ namespace MandaiSystem
         protected void btnCreate_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!RequireReceiptCreationPermission())
+                return;
             lblMessage.Text = "";
             string idempotencyKey = CurrentIdempotencyKey();
             if (TryShowExistingReceipt(idempotencyKey))
@@ -1785,6 +2018,16 @@ namespace MandaiSystem
                 lblMessage.Text = "You are not authorized to create this receipt type.";
                 return;
             }
+            string createPermission = Security.IsPheriParvanaType(typeName)
+                ? "PheriParvana.Create" : "Receipt.Create";
+            if (!Security.HasPermission(createPermission))
+            {
+                lblMessage.CssClass = "error";
+                lblMessage.Text = "You are not authorized to create this receipt type.";
+                return;
+            }
+            if (!ValidateConfiguredRequiredFields())
+                return;
             bool isPheriParvana = Security.IsPheriParvanaType(key);
             bool isHawker = key == "hawker";
             if (isHawker)
@@ -1802,7 +2045,7 @@ namespace MandaiSystem
             if (digits.Length != 10) { lblMessage.Text = "Customer Mobile Number must be 10 digits."; return; }
             if (string.IsNullOrWhiteSpace(txtCustomer.Text)) { lblMessage.Text = "Customer name is required."; return; }
             if (string.IsNullOrWhiteSpace(txtProperty.Text) && !isPheriParvana)
-            { lblMessage.Text = "Enter " + ltPropertyLabel.Text; return; }
+            { lblMessage.Text = "Enter " + GetPropertyFieldLabel(); return; }
             if ((key == "ota" || key == "gale") &&
                 string.IsNullOrWhiteSpace(txtCustomerPtn.Text))
             {
@@ -1941,7 +2184,7 @@ namespace MandaiSystem
                     decimal fixedBase = Convert.ToDecimal(tr["FixedBaseAmount"]);
                     cgst = Convert.ToDecimal(tr["FixedCGSTAmount"]);
                     sgst = Convert.ToDecimal(tr["FixedSGSTAmount"]);
-                    bool admin = Security.CurrentRole() == "SuperAdmin" || Security.CurrentRole() == "Admin";
+                    bool admin = Security.CanManageRates();
                     if (!admin && baseAmount != fixedBase)
                     {
                         lblMessage.Text = "Base amount is fixed for Feri Parvana.";
@@ -2906,6 +3149,8 @@ namespace MandaiSystem
         protected void btnCancelRazorpay_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!RequireReceiptCreationPermission())
+                return;
             using (var connection = Database.OpenConnection())
             using (var transaction = connection.BeginTransaction())
             {
@@ -2968,6 +3213,8 @@ namespace MandaiSystem
         protected void btnVerifyRazorpay_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!RequireReceiptCreationPermission())
+                return;
             string orderId = hdnRazorpayOrderId.Value;
             string paymentId = hdnRazorpayPaymentId.Value;
             string signature = hdnRazorpaySignature.Value;
@@ -3107,6 +3354,8 @@ namespace MandaiSystem
         protected void btnVerifyLegacyRazorpay_Click(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!RequireReceiptCreationPermission())
+                return;
             var orderId = hdnRazorpayOrderId.Value;
             var paymentId = hdnRazorpayPaymentId.Value;
             var signature = hdnRazorpaySignature.Value;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
@@ -96,15 +97,111 @@ public static class Security
 
     public static bool CanCreateReceipt()
     {
-        string role = CurrentRole();
-        return role == "SuperAdmin" || role == "Admin" ||
-            role == "Market Officer" || role == "Employee";
+        return (HasPermission("Receipt.Create") || HasPermission("PheriParvana.Create")) &&
+            HasPermission("Payment.Create") && HasPermission("Payment.View") &&
+            (HasPermission("Market.View") || HasPermission("Market.Manage"));
+    }
+
+    public static bool CanViewReceipts()
+    {
+        return (HasPermission("Receipt.View") || HasPermission("PheriParvana.View")) &&
+            (HasPermission("Market.View") || HasPermission("Market.Manage"));
+    }
+
+    public static bool CanViewReports()
+    {
+        return HasPermission("Report.View") &&
+            (HasPermission("Market.View") || HasPermission("Market.Manage"));
+    }
+
+    public static bool CanPrintReceipts()
+    {
+        return HasPermission("Receipt.Print") || HasPermission("PheriParvana.Print");
+    }
+
+    public static bool CanPrintReceiptType(string typeName)
+    {
+        return HasPermission(IsPheriParvanaType(typeName)
+            ? "PheriParvana.Print" : "Receipt.Print");
+    }
+
+    public static bool CanCancelReceipts()
+    {
+        return HasPermission("Receipt.Cancel");
+    }
+
+    public static bool CanManageRates()
+    {
+        return HasPermission("Rate.Manage");
+    }
+
+    public static bool CanManageMasterData()
+    {
+        return HasPermission("MasterData.Manage");
+    }
+
+    public static bool CanManageUsers()
+    {
+        return HasPermission("User.Manage");
+    }
+
+    public static bool CanManagePermissions()
+    {
+        return HasPermission("Permission.Manage");
+    }
+
+    public static bool CanManageReceiptFields()
+    {
+        return HasPermission("FieldConfiguration.Manage");
+    }
+
+    public static bool CanViewAudit()
+    {
+        return HasPermission("Audit.View");
+    }
+
+    public static bool CanViewSensitivePropertyDetails()
+    {
+        return HasPermission("Property.Sensitive.View");
+    }
+
+    public static bool CanManageSensitivePropertyDetails()
+    {
+        return HasPermission("Property.Sensitive.Manage");
+    }
+
+    public static bool HasPermission(string permissionCode)
+    {
+        if (string.IsNullOrWhiteSpace(permissionCode) || CurrentUserId() == 0)
+            return false;
+
+        var context = HttpContext.Current;
+        var cache = context.Items["Security.PermissionCache"] as HashSet<string>;
+        if (cache == null)
+        {
+            cache = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            DataTable permissions = Database.Table(
+                @"SELECT DISTINCT p.PermissionCode
+                  FROM dbo.Users u
+                  INNER JOIN dbo.Roles r ON r.RoleId=u.RoleId
+                  LEFT JOIN dbo.RolePermissions rp ON rp.RoleId=r.RoleId
+                  INNER JOIN dbo.Permissions p
+                    ON p.IsActive=1 AND (r.RoleName='SuperAdmin' OR p.PermissionId=rp.PermissionId)
+                  WHERE u.UserId=@UserId AND u.IsActive=1 AND r.IsActive=1
+                    AND r.RoleName=@SessionRole",
+                new SqlParameter("@UserId", CurrentUserId()),
+                new SqlParameter("@SessionRole", CurrentRole()));
+            foreach (DataRow row in permissions.Rows)
+                cache.Add(Convert.ToString(row["PermissionCode"]));
+            context.Items["Security.PermissionCache"] = cache;
+        }
+
+        return cache.Contains(permissionCode.Trim());
     }
 
     public static bool IsMarketScopedRole()
     {
-        string role = CurrentRole();
-        return role == "Market Officer" || role == "Employee";
+        return CurrentRole() != "SuperAdmin" && !HasPermission("Market.Manage");
     }
 
     public static string ReceiptMarketScopePredicate()
@@ -125,12 +222,14 @@ public static class Security
 
     public static bool CanAccessMarket(int marketId)
     {
-        string role = CurrentRole();
-        if (role == "SuperAdmin" || role == "Admin" ||
-            role == "Auditor" || role == "Market Supervisor")
-            return true;
-        if (!IsMarketScopedRole() || CurrentUserId() == 0 || marketId <= 0)
+        if (CurrentUserId() == 0 || marketId <= 0)
             return false;
+        if (!HasPermission("Market.View") && !HasPermission("Market.Manage"))
+            return false;
+        if (HasPermission("Market.Manage"))
+            return Convert.ToInt32(Database.Scalar(
+                "SELECT COUNT(*) FROM dbo.Markets WHERE MarketId=@MarketId AND IsActive=1",
+                new SqlParameter("@MarketId", marketId))) == 1;
 
         return Convert.ToInt32(Database.Scalar(
             @"SELECT COUNT(*)
@@ -148,19 +247,19 @@ public static class Security
             @"SELECT rt.TypeName,r.MarketId,r.EmployeeUserId
               FROM New_Receipts r
               INNER JOIN ReceiptTypes rt ON rt.ReceiptTypeId=r.ReceiptTypeId
-              WHERE r.ReceiptId=@ReceiptId",
+              WHERE r.ReceiptId=@ReceiptId AND r.IsDeleted=0",
             new SqlParameter("@ReceiptId", receiptId));
         if (receipt.Rows.Count != 1)
             return false;
 
         DataRow row = receipt.Rows[0];
-        if (!CanAccessReceiptType(Convert.ToString(row["TypeName"])))
+        string typeName = Convert.ToString(row["TypeName"]);
+        string viewPermission = IsPheriParvanaType(typeName)
+            ? "PheriParvana.View" : "Receipt.View";
+        if (!HasPermission(viewPermission) || !CanAccessReceiptType(typeName))
             return false;
 
         string role = CurrentRole();
-        if (role == "SuperAdmin" || role == "Admin" ||
-            role == "Auditor" || role == "Market Supervisor")
-            return true;
         if (!CanAccessMarket(Convert.ToInt32(row["MarketId"])))
             return false;
         return role != "Employee" ||
@@ -169,11 +268,16 @@ public static class Security
 
     public static string ReceiptTypeVisibilityPredicate()
     {
-        string typeNames = IsPheriParvanaAuthorized()
-            ? "('ota','gale','hawker','receipt','pheri parvana','feri parvana')"
-            : "('ota','gale','hawker')";
+        var typeNames = new List<string>();
+        if (HasPermission("Receipt.View"))
+            typeNames.Add("'ota','gale','hawker'");
+        if (HasPermission("PheriParvana.View"))
+            typeNames.Add("'receipt','pheri parvana','feri parvana'");
+        if (typeNames.Count == 0)
+            return "1=0";
         return "r.ReceiptTypeId IN (SELECT ReceiptTypeId FROM ReceiptTypes " +
-            "WHERE LOWER(LTRIM(RTRIM(TypeName))) IN " + typeNames + ")";
+            "WHERE LOWER(LTRIM(RTRIM(TypeName))) IN (" +
+            string.Join(",", typeNames) + "))";
     }
 
     public static void RequireLogin()

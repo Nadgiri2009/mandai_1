@@ -19,12 +19,12 @@
                 <nav>
                     <asp:HyperLink runat="server" NavigateUrl="~/Dashboard.aspx" Text="Dashboard" />
                     <asp:HyperLink runat="server" ID="ReceiptNav" NavigateUrl="~/NewReceipt.aspx" Text="Receipt" />
-                    <asp:HyperLink runat="server" NavigateUrl="~/Receipts.aspx" Text="Receipts" />
+                    <asp:HyperLink runat="server" ID="ReceiptsNav" NavigateUrl="~/Receipts.aspx" Text="Receipts" />
                     <asp:Panel runat="server" ID="AuditNav">
                         <asp:HyperLink runat="server" NavigateUrl="~/AuditLogs.aspx" Text="Audit Logs" />
                     </asp:Panel>
-                    <asp:HyperLink runat="server" NavigateUrl="~/Customers.aspx" Text="Customers" />
-                    <asp:HyperLink runat="server" NavigateUrl="~/Reports.aspx" Text="Reports" />
+                    <asp:HyperLink runat="server" ID="CustomersNav" NavigateUrl="~/Customers.aspx" Text="Customers" />
+                    <asp:HyperLink runat="server" ID="ReportsNav" NavigateUrl="~/Reports.aspx" Text="Reports" />
                     <asp:Panel runat="server" ID="MasterNav">
                         <div class="master-entry">
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=employees" Text="Master" />
@@ -38,6 +38,8 @@
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=types" Text="Receipt Types" />
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=gst" Text="GST Configuration" />
                             <asp:HyperLink runat="server" NavigateUrl="~/Masters.aspx?section=ota-gale-fee" Text="OTA/Gale Parvana Fee" />
+                            <asp:HyperLink runat="server" ID="RolePermissionsNav" NavigateUrl="~/RolePermissions.aspx" Text="Role Permissions" />
+                            <asp:HyperLink runat="server" ID="ReceiptFieldConfigurationNav" NavigateUrl="~/ReceiptFieldConfiguration.aspx" Text="Receipt Field Configuration" />
                             <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Peth" Text="Peth Master" />
                             <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Gale" Text="Gale Master" />
                             <asp:HyperLink runat="server" NavigateUrl="~/MasterData.aspx?section=Ota" Text="Ota Master" />

@@ -14,6 +14,16 @@ namespace MandaiSystem
         protected void Page_Load(object sender, EventArgs e)
         {
             Security.RequireLogin();
+            if (!Security.CanViewReceipts())
+            {
+                AuditLogger.Write(Context, "ACCESS_DENIED", "Receipts", null,
+                    "Unauthorized attempt to view receipts.", null, null, false,
+                    "Receipt.View or PheriParvana.View is required.");
+                Response.StatusCode = 403;
+                Response.Redirect("~/Dashboard.aspx", false);
+                Context.ApplicationInstance.CompleteRequest();
+                return;
+            }
             CanResendSms = ReceiptSmsService.CanResend(Security.CurrentUserId());
             if (!IsPostBack)
             {
@@ -41,6 +51,8 @@ namespace MandaiSystem
 
         void LoadReceipts()
         {
+            if (!Security.CanViewReceipts())
+                return;
             var sql = @"SELECT r.ReceiptId,r.ReceiptNumber,r.IssueDate,c.FullName AS CustomerName,
                          m.MarketName,u.FullName AS EmployeeName,r.TotalAmount,r.PaymentMode,r.Status,
                          COALESCE(NULLIF(pm.PethNameMr,N''),pm.PethNameEn) AS PethName
